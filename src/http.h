@@ -1,0 +1,8 @@
+#ifndef K_HTTP_H
+#define K_HTTP_H
+
+#include "runtime.h"
+
+void http_install(void);
+
+#endif

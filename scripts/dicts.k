@@ -1,0 +1,17 @@
+d = {"a": 1, "b": 2}
+assert(type(d) == "dict")
+assert(len(d) == 2)
+assert(d["a"] == 1)
+d["c"] = 3
+assert(len(d) == 3)
+assert(d["c"] == 3)
+assert("b" in d)
+assert(not "z" in d)
+assert(get(d, "z", 99) == 99)
+assert(get(d, "a") == 1)
+assert(sorted(keys(d)) == ["a", "b", "c"])
+assert(sorted(values(d)) == [1, 2, 3])
+delete(d, "a")
+assert(not "a" in d)
+assert(len(d) == 2)
+print("dicts ok")

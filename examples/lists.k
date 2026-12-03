@@ -1,0 +1,10 @@
+xs = [1, 2, 3, 4, 5]
+print("list", xs)
+print("first", xs[0])
+print("last", xs[len(xs) - 1])
+xs.append(6)
+print("after append", xs)
+print("popped", xs.pop())
+print("doubled", map(lambda x: x * 2, xs))
+print("evens", filter(lambda x: x % 2 == 0, xs))
+print("sum", reduce(lambda a, b: a + b, xs, 0))

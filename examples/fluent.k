@@ -1,0 +1,10 @@
+xs = [5, 1, 4, 2, 3]
+print("ordered", xs.orderby())
+print("evens", xs.where(lambda x: x % 2 == 0))
+print("doubled", xs.select(lambda x: x * 2))
+print("first", xs.first())
+print("last", xs.last())
+print("count", xs.count())
+print("any big", xs.any(lambda x: x > 4))
+print("all positive", xs.all(lambda x: x > 0))
+print(format("{0} items, first is {1}", xs.count(), xs.first()))

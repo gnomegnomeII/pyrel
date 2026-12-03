@@ -1,0 +1,7 @@
+assert(path_join("a", "b", "c.k") == "a/b/c.k")
+assert(path_dirname("a/b/c.k") == "a/b")
+assert(path_basename("a/b/c.k") == "c.k")
+assert(path_extname("a/b/c.k") == ".k")
+assert(path_extname("Makefile") == "")
+assert(path_isdir("."))
+print("paths ok")

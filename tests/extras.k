@@ -1,0 +1,22 @@
+assert(regex_match("^[a-z]+[0-9]*$", "abc123"))
+assert(not regex_match("^[a-z]+$", "abc123"))
+assert(regex_find("[0-9]+", "ab12cd") == [2, 4])
+assert(regex_match("colou?r", "color"))
+assert(regex_match("colou?r", "colour"))
+
+rows = csv_parse("a,b\n1,\"x,y\"\n")
+assert(rows == [["a", "b"], ["1", "x,y"]])
+assert(csv_stringify(rows) == "a,b\n1,\"x,y\"")
+
+assert(type(hash("hello")) == "int")
+assert(type(crc32("hello")) == "int")
+assert(hex(255) == "0xff")
+
+assert(gcd(12, 18) == 6)
+assert(lcm(4, 6) == 12)
+assert(clamp(15, 0, 10) == 10)
+assert(lerp(0, 10, 0.5) == 5.0)
+assert(sign(-5) == -1)
+assert(sign(0) == 0)
+assert(hypot(3.0, 4.0) == 5.0)
+print("extras ok")

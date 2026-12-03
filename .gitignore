@@ -1,5 +1,12 @@
-# .v4p backup files
-*~.xml
-
-# Dynamic plugins .dll
-bin/
+build/
+build_check/
+*.exe
+*.o
+*.obj
+*.a
+*.lib
+*.s
+*_main.c
+k_io_test.txt
+.DS_Store
+Thumbs.db

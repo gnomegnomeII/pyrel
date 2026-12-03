@@ -1,0 +1,21 @@
+{
+  "name": "k-language",
+  "displayName": "k language",
+  "version": "1.0.0",
+  "description": "Syntax highlighting for the k language",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [{
+      "id": "k",
+      "aliases": ["k language", "k"],
+      "extensions": [".k"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [{
+      "language": "k",
+      "scopeName": "source.k",
+      "path": "./syntaxes/k.tmLanguage.json"
+    }]
+  }
+}
