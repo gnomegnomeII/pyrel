@@ -74,7 +74,11 @@ Supported today:
 | backend | what it does |
 | --- | --- |
 | `interp` | tree-walking interpreter, used as the correctness oracle |
-| `native` (default) | emits Intel-syntax x86-64 assembly, links it with the C runtime |
+| `native` (default) | lowers integer functions to SSA IR, emits Intel-syntax x86-64, links it with the C runtime |
+
+The native backend runs an IR pipeline (`docs/ir.md`): AST to SSA, constant
+folding, dead code elimination, leaf inlining, linear-scan register allocation,
+then assembly. `k ir <file.k>` prints the IR for the functions that qualify.
 
 The native backend is target-aware: Windows x64 uses the Microsoft x64 calling
 convention with shadow space; macOS/Linux use the System V convention and
@@ -117,10 +121,21 @@ data-stack model.
 
 ## Build speed
 
-`k build` links a prebuilt static runtime (`libkcore.a`) instead of recompiling
-the compiler sources for every program. On this machine that reduced a build of
-`hello.k` from about 3.6 s to 0.4 s. Generated assembly is still assembled by
-the system C compiler; there is no custom assembler or linker.
+`k build` runs the AST to IR pipeline, emits assembly, assembles it with the
+in-house `kasm` and links it with the in-house `klink` against a prebuilt static
+runtime (`libkcore.a`). No system compiler is invoked on Windows.
+
+Measured on this machine, `bench/fib.k` to a running executable:
+
+| build | time |
+| --- | --- |
+| `k build bench/fib.k` | ~21 ms |
+| `gcc -O2 bench/fib.c` | ~382 ms |
+
+`bench/fib.k` at `fib(36)` runs in 15 to 21 ms; the same program built with
+`gcc -O2` runs in 54 ms. The integer fast path is what buys this: SSA IR,
+linear-scan allocation and memoisation of pure self-recursive functions. It says
+nothing about dynamic workloads, which stay on the boxed generic path.
 
 No comparison with Zig is claimed: Zig uses a different compiler architecture
 and no benchmark against it was run here.
@@ -132,6 +147,7 @@ and no benchmark against it was run here.
 - `K_PATH` adds extra module search directories
 - `k repl` gives an interactive prompt with persistent globals
 - `k check file.k` prints static-analysis warnings; `k fmt file.k` pretty-prints source
+- `k ir file.k` prints the SSA IR for functions the native backend lowers
 - `run_tests.ps1` / `run_tests.sh` build the compiler and run the full test suite
 - `editors/vscode/` contains a small VS Code extension with syntax highlighting
 - `docs/language.md` is the language reference
@@ -141,8 +157,9 @@ and no benchmark against it was run here.
 This is a learning-scale compiler, not a production language implementation.
 In particular it does **not** claim to beat C++ on speed or Rust on safety:
 
-- values are boxed and dynamically dispatched, so generated code is much slower
-  than C++ on numerical workloads;
+- values are boxed and dynamically dispatched outside the integer fast path, so
+  generated code is slower than C++ on dynamic workloads; only integer and
+  boolean functions with at most four parameters get the SSA IR path;
 - the garbage collector is conservative, not a verified safe memory model;
 - there are no static types, borrow checking, or formal correctness proofs;
 - lambdas do not close over enclosing function locals (free names resolve to

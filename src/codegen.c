@@ -1,4 +1,7 @@
 #include "codegen.h"
+#include "fastgen.h"
+#include "ir.h"
+#include "irgen.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -9,67 +12,13 @@ typedef struct {
   int n;
 } Counter;
 
+static int name_reassigned(Program *p, const char *name);
+static int name_reassigned_expr(Expr *e, const char *name);
+static int block_reassigns(Block *b, const char *name);
+
 #ifndef K_MACOS
 #define K_MACOS 0
 #endif
-
-static const char *REG64_WIN[] = {"rcx", "rdx", "r8", "r9"};
-static const char *REG64_SYS[] = {"rdi", "rsi", "rdx", "rcx"};
-static const char *REG32_WIN[] = {"ecx", "edx", "r8d", "r9d"};
-static const char *REG32_SYS[] = {"edi", "esi", "edx", "ecx"};
-
-static void emit(Cg *cg, const char *fmt, ...) {
-  va_list ap;
-  va_start(ap, fmt);
-  int n = vsnprintf(NULL, 0, fmt, ap);
-  va_end(ap);
-  char *buf = xmalloc((size_t)n + 2);
-  va_start(ap, fmt);
-  vsnprintf(buf, (size_t)n + 2, fmt, ap);
-  va_end(ap);
-
-  const char **r64 = K_MACOS ? REG64_SYS : REG64_WIN;
-  const char **r32 = K_MACOS ? REG32_SYS : REG32_WIN;
-  for (char *p = buf; *p;) {
-    if (K_MACOS && !strncmp(p, "K_", 2)) {
-      str_puts(&cg->out, "_K_");
-      p += 2;
-      continue;
-    }
-    if (K_MACOS && !strncmp(p, "call rt_", 8)) {
-      str_puts(&cg->out, "call _rt_");
-      p += 8;
-      continue;
-    }
-    if (K_MACOS && !strncmp(p, ".section .rdata", 15)) {
-      str_puts(&cg->out, ".section __TEXT,__const");
-      p += 15;
-      continue;
-    }
-    if (p[0] == '@' && p[1] >= '1' && p[1] <= '4') {
-      int i = p[1] - '1';
-      if (p[2] == 'd') {
-        str_puts(&cg->out, r32[i]);
-        p += 3;
-      } else {
-        str_puts(&cg->out, r64[i]);
-        p += 2;
-      }
-      continue;
-    }
-    str_putc(&cg->out, *p++);
-  }
-  str_putc(&cg->out, '\n');
-  free(buf);
-}
-
-static int new_label(Cg *cg) {
-  return cg->next_label++;
-}
-
-static void mark(Cg *cg, int id) {
-  emit(cg, ".L%d:", id);
-}
 
 static int alloc_slot(Cg *cg) {
   return ++cg->slot_top;
@@ -78,133 +27,6 @@ static int alloc_slot(Cg *cg) {
 static int alloc_slots(Cg *cg, int n) {
   cg->slot_top += n;
   return cg->slot_top - n + 1;
-}
-
-static int cg_string(Cg *cg, const char *s) {
-  for (size_t i = 0; i < cg->strings.len; i++) {
-    if (!strcmp((char *)cg->strings.data[i], s)) return (int)i;
-  }
-  vec_push(&cg->strings, xstrdup(s));
-  return (int)cg->strings.len - 1;
-}
-
-static int cg_float(Cg *cg, double d) {
-  for (size_t i = 0; i < cg->floats.len; i++) {
-    if (*(double *)cg->floats.data[i] == d) return (int)i;
-  }
-  double *p = xmalloc(sizeof(double));
-  *p = d;
-  vec_push(&cg->floats, p);
-  return (int)cg->floats.len - 1;
-}
-
-static void count_expr(Counter *c, Expr *e) {
-  if (!e) return;
-  switch (e->kind) {
-    case EX_BIN:
-      c->n++;
-      count_expr(c, e->as.bin.left);
-      count_expr(c, e->as.bin.right);
-      break;
-    case EX_UN:
-      count_expr(c, e->as.un.value);
-      break;
-    case EX_CALL:
-      c->n++;
-      c->n += e->as.call.argc;
-      count_expr(c, e->as.call.callee);
-      for (int i = 0; i < e->as.call.argc; i++) count_expr(c, e->as.call.args[i]);
-      break;
-    case EX_INDEX:
-      c->n++;
-      count_expr(c, e->as.index.base);
-      count_expr(c, e->as.index.index);
-      break;
-    case EX_LIST:
-      c->n += e->as.list.n;
-      for (int i = 0; i < e->as.list.n; i++) count_expr(c, e->as.list.items[i]);
-      break;
-    case EX_ATTR:
-      c->n++;
-      count_expr(c, e->as.attr.base);
-      break;
-    case EX_DICT:
-      c->n += e->as.dict.n * 2;
-      for (int i = 0; i < e->as.dict.n; i++) {
-        count_expr(c, e->as.dict.keys[i]);
-        count_expr(c, e->as.dict.values[i]);
-      }
-      break;
-    case EX_SLICE:
-      c->n += 3;
-      count_expr(c, e->as.slice.base);
-      count_expr(c, e->as.slice.start);
-      count_expr(c, e->as.slice.end);
-      break;
-    default:
-      break;
-  }
-}
-
-static void count_block(Counter *c, Block *b);
-
-static void count_stmt(Counter *c, Stmt *s) {
-  switch (s->kind) {
-    case S_EXPR:
-      count_expr(c, s->as.expr);
-      break;
-    case S_ASSIGN:
-      count_expr(c, s->as.assign.value);
-      break;
-    case S_SETATTR:
-      c->n++;
-      count_expr(c, s->as.setattr.base);
-      count_expr(c, s->as.setattr.value);
-      break;
-    case S_SETITEM:
-      c->n += 2;
-      count_expr(c, s->as.setitem.base);
-      count_expr(c, s->as.setitem.index);
-      count_expr(c, s->as.setitem.value);
-      break;
-    case S_IF:
-      count_expr(c, s->as.cond.cond);
-      count_block(c, s->as.cond.body);
-      for (int i = 0; i < s->as.cond.nelifs; i++) {
-        count_expr(c, s->as.cond.elifs[i].cond);
-        count_block(c, s->as.cond.elifs[i].body);
-      }
-      if (s->as.cond.otherwise) count_block(c, s->as.cond.otherwise);
-      break;
-    case S_WHILE:
-      count_expr(c, s->as.loop.cond);
-      count_block(c, s->as.loop.body);
-      break;
-    case S_FOR:
-      c->n += 2;
-      count_expr(c, s->as.forloop.iter);
-      count_block(c, s->as.forloop.body);
-      break;
-    case S_CLASS:
-      c->n++;
-      for (int i = 0; i < s->as.cls.body->n; i++) {
-        Stmt *m = s->as.cls.body->items[i];
-        if (m->kind == S_ASSIGN) count_expr(c, m->as.assign.value);
-      }
-      break;
-    case S_IMPORT:
-      c->n++;
-      break;
-    case S_RETURN:
-      count_expr(c, s->as.expr);
-      break;
-    default:
-      break;
-  }
-}
-
-static void count_block(Counter *c, Block *b) {
-  for (int i = 0; i < b->n; i++) count_stmt(c, b->items[i]);
 }
 
 static void emit_expr(Cg *cg, Expr *e);
@@ -358,8 +180,7 @@ static void emit_expr(Cg *cg, Expr *e) {
         emit(cg, "mov [rbp-%d], rax", (argbase + argc - 1 - i) * 8);
       }
       emit(cg, "mov @1, [rbp-%d]", fnslot * 8);
-      if (argc > 0) emit(cg, "lea @2, [rbp-%d]", (argbase + argc - 1) * 8);
-      else emit(cg, "lea @2, [rbp-%d]", (argbase + argc - 1) * 8);
+      emit(cg, "lea @2, [rbp-%d]", (argbase + argc - 1) * 8);
       emit(cg, "mov @3d, %d", argc);
       emit_call_runtime(cg, "rt_call");
       break;
@@ -651,6 +472,115 @@ static void collect_defs(Block *b, Vec *out) {
   }
 }
 
+static void count_expr(Counter *c, Expr *e) {
+  if (!e) return;
+  switch (e->kind) {
+    case EX_BIN:
+      c->n++;
+      count_expr(c, e->as.bin.left);
+      count_expr(c, e->as.bin.right);
+      break;
+    case EX_UN:
+      count_expr(c, e->as.un.value);
+      break;
+    case EX_CALL:
+      c->n++;
+      c->n += e->as.call.argc;
+      count_expr(c, e->as.call.callee);
+      for (int i = 0; i < e->as.call.argc; i++) count_expr(c, e->as.call.args[i]);
+      break;
+    case EX_INDEX:
+      c->n++;
+      count_expr(c, e->as.index.base);
+      count_expr(c, e->as.index.index);
+      break;
+    case EX_LIST:
+      c->n += e->as.list.n;
+      for (int i = 0; i < e->as.list.n; i++) count_expr(c, e->as.list.items[i]);
+      break;
+    case EX_ATTR:
+      c->n++;
+      count_expr(c, e->as.attr.base);
+      break;
+    case EX_DICT:
+      c->n += e->as.dict.n * 2;
+      for (int i = 0; i < e->as.dict.n; i++) {
+        count_expr(c, e->as.dict.keys[i]);
+        count_expr(c, e->as.dict.values[i]);
+      }
+      break;
+    case EX_SLICE:
+      c->n += 3;
+      count_expr(c, e->as.slice.base);
+      count_expr(c, e->as.slice.start);
+      count_expr(c, e->as.slice.end);
+      break;
+    default:
+      break;
+  }
+}
+
+static void count_block(Counter *c, Block *b);
+
+static void count_stmt(Counter *c, Stmt *s) {
+  switch (s->kind) {
+    case S_EXPR:
+      count_expr(c, s->as.expr);
+      break;
+    case S_ASSIGN:
+      count_expr(c, s->as.assign.value);
+      break;
+    case S_SETATTR:
+      c->n++;
+      count_expr(c, s->as.setattr.base);
+      count_expr(c, s->as.setattr.value);
+      break;
+    case S_SETITEM:
+      c->n += 2;
+      count_expr(c, s->as.setitem.base);
+      count_expr(c, s->as.setitem.index);
+      count_expr(c, s->as.setitem.value);
+      break;
+    case S_IF:
+      count_expr(c, s->as.cond.cond);
+      count_block(c, s->as.cond.body);
+      for (int i = 0; i < s->as.cond.nelifs; i++) {
+        count_expr(c, s->as.cond.elifs[i].cond);
+        count_block(c, s->as.cond.elifs[i].body);
+      }
+      if (s->as.cond.otherwise) count_block(c, s->as.cond.otherwise);
+      break;
+    case S_WHILE:
+      count_expr(c, s->as.loop.cond);
+      count_block(c, s->as.loop.body);
+      break;
+    case S_FOR:
+      c->n += 2;
+      count_expr(c, s->as.forloop.iter);
+      count_block(c, s->as.forloop.body);
+      break;
+    case S_CLASS:
+      c->n++;
+      for (int i = 0; i < s->as.cls.body->n; i++) {
+        Stmt *m = s->as.cls.body->items[i];
+        if (m->kind == S_ASSIGN) count_expr(c, m->as.assign.value);
+      }
+      break;
+    case S_IMPORT:
+      c->n++;
+      break;
+    case S_RETURN:
+      count_expr(c, s->as.expr);
+      break;
+    default:
+      break;
+  }
+}
+
+static void count_block(Counter *c, Block *b) {
+  for (int i = 0; i < b->n; i++) count_stmt(c, b->items[i]);
+}
+
 static void emit_function(Cg *cg, const char *name, int fn_id, Block *body, int nlocals, int nparams) {
   Counter counter;
   counter.n = nlocals;
@@ -763,9 +693,113 @@ static void collect_lambda_block(Block *b, Vec *out) {
   }
 }
 
+static int is_top_def(Program *p, Stmt *s) {
+  for (int i = 0; i < p->body->n; i++)
+    if (p->body->items[i] == s) return 1;
+  return 0;
+}
+
+static int name_duplicated(Program *p, const char *name) {
+  int n = 0;
+  for (int i = 0; i < p->body->n; i++) {
+    Stmt *s = p->body->items[i];
+    if (s->kind == S_DEF && !strcmp(s->as.def.name, name)) n++;
+  }
+  return n > 1;
+}
+
+static int name_reassigned(Program *p, const char *name) {
+  return block_reassigns(p->body, name);
+}
+
+static int name_reassigned_expr(Expr *e, const char *name) {
+  if (!e) return 0;
+  switch (e->kind) {
+    case EX_BIN:
+      return name_reassigned_expr(e->as.bin.left, name) || name_reassigned_expr(e->as.bin.right, name);
+    case EX_UN:
+      return name_reassigned_expr(e->as.un.value, name);
+    case EX_CALL:
+      if (name_reassigned_expr(e->as.call.callee, name)) return 1;
+      for (int i = 0; i < e->as.call.argc; i++)
+        if (name_reassigned_expr(e->as.call.args[i], name)) return 1;
+      return 0;
+    case EX_INDEX:
+      return name_reassigned_expr(e->as.index.base, name) || name_reassigned_expr(e->as.index.index, name);
+    case EX_LIST:
+      for (int i = 0; i < e->as.list.n; i++)
+        if (name_reassigned_expr(e->as.list.items[i], name)) return 1;
+      return 0;
+    case EX_ATTR:
+      return name_reassigned_expr(e->as.attr.base, name);
+    case EX_DICT:
+      for (int i = 0; i < e->as.dict.n; i++) {
+        if (name_reassigned_expr(e->as.dict.keys[i], name)) return 1;
+        if (name_reassigned_expr(e->as.dict.values[i], name)) return 1;
+      }
+      return 0;
+    case EX_SLICE:
+      return name_reassigned_expr(e->as.slice.base, name) ||
+             name_reassigned_expr(e->as.slice.start, name) ||
+             name_reassigned_expr(e->as.slice.end, name);
+    default:
+      return 0;
+  }
+}
+
+static int block_reassigns(Block *b, const char *name) {
+  for (int i = 0; i < b->n; i++) {
+    Stmt *s = b->items[i];
+    switch (s->kind) {
+      case S_ASSIGN:
+        if (!strcmp(s->as.assign.name, name)) return 1;
+        if (name_reassigned_expr(s->as.assign.value, name)) return 1;
+        break;
+      case S_SETATTR:
+        if (name_reassigned_expr(s->as.setattr.base, name)) return 1;
+        if (name_reassigned_expr(s->as.setattr.value, name)) return 1;
+        break;
+      case S_SETITEM:
+        if (name_reassigned_expr(s->as.setitem.base, name)) return 1;
+        if (name_reassigned_expr(s->as.setitem.index, name)) return 1;
+        if (name_reassigned_expr(s->as.setitem.value, name)) return 1;
+        break;
+      case S_EXPR:
+        if (name_reassigned_expr(s->as.expr, name)) return 1;
+        break;
+      case S_IF:
+        if (name_reassigned_expr(s->as.cond.cond, name)) return 1;
+        if (block_reassigns(s->as.cond.body, name)) return 1;
+        for (int j = 0; j < s->as.cond.nelifs; j++) {
+          if (name_reassigned_expr(s->as.cond.elifs[j].cond, name)) return 1;
+          if (block_reassigns(s->as.cond.elifs[j].body, name)) return 1;
+        }
+        if (s->as.cond.otherwise && block_reassigns(s->as.cond.otherwise, name)) return 1;
+        break;
+      case S_WHILE:
+        if (name_reassigned_expr(s->as.loop.cond, name)) return 1;
+        if (block_reassigns(s->as.loop.body, name)) return 1;
+        break;
+      case S_FOR:
+        if (name_reassigned_expr(s->as.forloop.iter, name)) return 1;
+        if (block_reassigns(s->as.forloop.body, name)) return 1;
+        break;
+      case S_RETURN:
+        if (name_reassigned_expr(s->as.expr, name)) return 1;
+        break;
+      case S_CLASS:
+        if (block_reassigns(s->as.cls.body, name)) return 1;
+        break;
+      default:
+        break;
+    }
+  }
+  return 0;
+}
+
 void cg_init(Cg *cg) {
   memset(cg, 0, sizeof(*cg));
-  str_init(&cg->out);
+  emit_init(&cg->e);
 }
 
 char *cg_generate(Program *p) {
@@ -777,11 +811,40 @@ char *cg_generate(Program *p) {
   Vec defs;
   memset(&defs, 0, sizeof(defs));
   collect_defs(p->body, &defs);
+
+  IrCand *cands = xcalloc(defs.len ? defs.len : 1, sizeof(IrCand));
+  int ncand = 0;
   for (size_t i = 0; i < defs.len; i++) {
     Stmt *s = defs.data[i];
-    char *name = xstrfmt("K_fn_%d", s->as.def.fn_id);
+    if (!is_top_def(p, s)) continue;
+    if (name_duplicated(p, s->as.def.name)) continue;
+    if (name_reassigned(p, s->as.def.name)) continue;
+    if (s->as.def.nparams > 4) continue;
+    IrCand *c = &cands[ncand++];
+    c->name = s->as.def.name;
+    c->fn_id = s->as.def.fn_id;
+    c->nparams = s->as.def.nparams;
+    c->body = s->as.def.body;
+    c->nslots = s->as.def.nslots;
+  }
+
+  IrSet *irs = irgen_build(cands, ncand);
+
+  for (size_t i = 0; i < defs.len; i++) {
+    Stmt *s = defs.data[i];
+    IrEntry *e = irgen_entry(irs, s->as.def.fn_id);
+    int ir_ok = e && e->ok && e->ir;
+    char *name = xstrfmt(ir_ok ? "K_gen_%d" : "K_fn_%d", s->as.def.fn_id);
     emit_function(&cg, name, s->as.def.fn_id, s->as.def.body, s->as.def.nslots, s->as.def.nparams);
     free(name);
+    if (ir_ok) {
+      IrAlloc *al = ir_alloc(e->ir);
+      char *text = ir_emit_asm(e->ir, al, s->as.def.nslots);
+      emit(&cg, "%s", text);
+      free(text);
+      free(al->loc);
+      free(al);
+    }
   }
 
   Vec lambdas;
@@ -808,8 +871,8 @@ char *cg_generate(Program *p) {
   emit_function(&cg, "K_main", -1, p->body, 0, 0);
 
   emit(&cg, ".section .rdata,\"dr\"");
-  for (size_t i = 0; i < cg.strings.len; i++) {
-    char *s = cg.strings.data[i];
+  for (size_t i = 0; i < cg.e.strings.len; i++) {
+    char *s = cg.e.strings.data[i];
     emit(&cg, ".LC%zu:", i);
     Str bytes;
     str_init(&bytes);
@@ -821,12 +884,41 @@ char *cg_generate(Program *p) {
     }
     emit(&cg, "%s", bytes.data);
   }
-  for (size_t i = 0; i < cg.floats.len; i++) {
+  for (size_t i = 0; i < cg.e.floats.len; i++) {
     emit(&cg, ".LF%zu:", i);
-    emit(&cg, ".double %.17g", *(double *)cg.floats.data[i]);
+    emit(&cg, ".double %.17g", *(double *)cg.e.floats.data[i]);
   }
 
+  irgen_free(irs);
+  free(cands);
   free(defs.data);
   free(lambdas.data);
-  return str_take(&cg.out);
+  return emit_take(&cg.e);
+}
+
+char *cg_ir_dump(Program *p) {
+  Vec defs;
+  memset(&defs, 0, sizeof(defs));
+  collect_defs(p->body, &defs);
+  IrCand *cands = xcalloc(defs.len ? defs.len : 1, sizeof(IrCand));
+  int ncand = 0;
+  for (size_t i = 0; i < defs.len; i++) {
+    Stmt *s = defs.data[i];
+    if (!is_top_def(p, s)) continue;
+    if (name_duplicated(p, s->as.def.name)) continue;
+    if (name_reassigned(p, s->as.def.name)) continue;
+    if (s->as.def.nparams > 4) continue;
+    IrCand *c = &cands[ncand++];
+    c->name = s->as.def.name;
+    c->fn_id = s->as.def.fn_id;
+    c->nparams = s->as.def.nparams;
+    c->body = s->as.def.body;
+    c->nslots = s->as.def.nslots;
+  }
+  IrSet *irs = irgen_build(cands, ncand);
+  char *out = irgen_dump(irs);
+  irgen_free(irs);
+  free(cands);
+  free(defs.data);
+  return out;
 }

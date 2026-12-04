@@ -8,6 +8,7 @@
 #include "format.h"
 #include "http.h"
 #include "interp.h"
+#include "kasm.h"
 #include "parser.h"
 #include "resolver.h"
 #include "runtime.h"
@@ -27,9 +28,11 @@ static void usage(void) {
   fputs("  k run <file.k> [--backend=interp|vm|native]\n", stdout);
   fputs("  k build <file.k> [-o <output>]\n", stdout);
   fputs("  k emit <file.k> [-o <output.s>]\n", stdout);
+  fputs("  k asm <file.s> [-o <output.obj|output.exe>]\n", stdout);
   fputs("  k test <file.k> [more.k ...]\n", stdout);
   fputs("  k repl\n", stdout);
   fputs("  k check <file.k>\n", stdout);
+  fputs("  k ir <file.k>\n", stdout);
   fputs("  k fmt <file.k> [-o <output>]\n", stdout);
 }
 
@@ -120,6 +123,57 @@ int main(int argc, char **argv) {
     return argc > 2 ? command_test(argc, argv) : 1;
   }
 
+  if (!strcmp(cmd, "asm")) {
+    const char *src = NULL;
+    const char *dst = NULL;
+    for (int i = 2; i < argc; i++) {
+      if (!strcmp(argv[i], "-o") && i + 1 < argc) dst = argv[++i];
+      else if (!src) src = argv[i];
+    }
+    if (!src) {
+      usage();
+      return 1;
+    }
+    char *out = dst ? xstrdup(dst) : output_name(src, ".obj");
+    char err[512];
+    err[0] = 0;
+    size_t olen = strlen(out);
+    int want_exe = olen >= 4 && !strcmp(out + olen - 4, ".exe");
+    int ok;
+    if (want_exe) {
+      unsigned char *obj = NULL;
+      size_t obj_len = 0;
+      FILE *f = fopen(src, "rb");
+      if (!f) {
+        fprintf(stderr, "kasm: cannot read %s\n", src);
+        free(out);
+        return 1;
+      }
+      fseek(f, 0, SEEK_END);
+      long n = ftell(f);
+      fseek(f, 0, SEEK_SET);
+      char *text = xmalloc((size_t)n + 1);
+      size_t got = fread(text, 1, (size_t)n, f);
+      fclose(f);
+      text[got] = 0;
+      ok = kasm_assemble_buffer(text, &obj, &obj_len, err, sizeof(err));
+      free(text);
+      if (ok) {
+        ok = K_link_object(obj, obj_len, out);
+        kasm_free(obj);
+      }
+    } else {
+      ok = kasm_assemble_file(src, out, err, sizeof(err));
+    }
+    if (!ok) {
+      if (err[0]) fprintf(stderr, "kasm: %s\n", err);
+      free(out);
+      return 1;
+    }
+    free(out);
+    return 0;
+  }
+
   const char *path = NULL;
   const char *out = NULL;
   int backend = 0;
@@ -159,6 +213,12 @@ int main(int argc, char **argv) {
     } else {
       fputs(text, stdout);
     }
+    free(text);
+    return 0;
+  }
+  if (!strcmp(cmd, "ir")) {
+    char *text = cg_ir_dump(program);
+    fputs(text, stdout);
     free(text);
     return 0;
   }

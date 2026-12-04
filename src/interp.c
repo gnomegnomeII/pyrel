@@ -82,7 +82,11 @@ static void exec_stmt(Stmt *s, Value *frame) {
     case S_WHILE:
       while (rt_truthy(eval(s->as.loop.cond, frame))) {
         exec_flow_block(s->as.loop.body, frame);
-        if (g_vm->flow == 2 || g_vm->flow == 3) {
+        if (g_vm->flow == 2) {
+          g_vm->flow = 0;
+          break;
+        }
+        if (g_vm->flow == 3) {
           g_vm->flow = 0;
           continue;
         }
@@ -97,7 +101,11 @@ static void exec_stmt(Stmt *s, Value *frame) {
         if (s->as.forloop.slot >= 0) frame[s->as.forloop.slot] = v;
         else rt_global_set(s->as.forloop.var, v);
         exec_flow_block(s->as.forloop.body, frame);
-        if (g_vm->flow == 2 || g_vm->flow == 3) {
+        if (g_vm->flow == 2) {
+          g_vm->flow = 0;
+          break;
+        }
+        if (g_vm->flow == 3) {
           g_vm->flow = 0;
           continue;
         }

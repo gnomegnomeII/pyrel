@@ -28,7 +28,10 @@ static int run_argv(char **argv) {
 #endif
 
 #include "codegen.h"
+#include "driver.h"
 #include "interp.h"
+#include "kasm.h"
+#include "klink.h"
 #include "parser.h"
 #include "resolver.h"
 #include "runtime.h"
@@ -39,10 +42,6 @@ void K_set_runtime_lib(const char *path) {
   g_runtime_lib = path;
 }
 
-#ifndef K_CC
-#define K_CC "gcc"
-#endif
-
 #ifndef K_SRC_DIR
 #define K_SRC_DIR "src"
 #endif
@@ -51,13 +50,58 @@ void K_set_runtime_lib(const char *path) {
 #define K_EXE_SUFFIX ".exe"
 #endif
 
-#ifndef K_MACOS
-#define K_MACOS 0
-#endif
-
 #ifndef K_PROJECT_DIR
 #define K_PROJECT_DIR "."
 #endif
+
+static const char *K_STUB_ASM =
+  ".intel_syntax noprefix\n"
+  ".code64\n"
+  ".text\n"
+  ".globl k_entry\n"
+  "k_entry:\n"
+  "push rbp\n"
+  "mov rbp, rsp\n"
+  "sub rsp, 96\n"
+  "call vm_init\n"
+  "call GetCommandLineA\n"
+  "mov rcx, rax\n"
+  "call K_set_cmdline\n"
+  "call K_install_import\n"
+  "call http_install\n"
+  "call json_install\n"
+  "call os_install\n"
+  "call regex_install\n"
+  "call csv_install\n"
+  "call hash_install\n"
+  "call mathx_install\n"
+  "call server_install\n"
+  "call path_install\n"
+  "xor ecx, ecx\n"
+  "call K_main\n"
+  "xor eax, eax\n"
+  "mov rsp, rbp\n"
+  "pop rbp\n"
+  "ret\n"
+  ".globl ___chkstk_ms\n"
+  "___chkstk_ms:\n"
+  "push rcx\n"
+  "push rax\n"
+  "cmp rax, 0x1000\n"
+  "lea rcx, [rsp+24]\n"
+  "jb .Lstk_done\n"
+  ".Lstk_probe:\n"
+  "sub rcx, 0x1000\n"
+  "or qword ptr [rcx], 0\n"
+  "sub rax, 0x1000\n"
+  "cmp rax, 0x1000\n"
+  "ja .Lstk_probe\n"
+  ".Lstk_done:\n"
+  "sub rcx, rax\n"
+  "or qword ptr [rcx], 0\n"
+  "pop rax\n"
+  "pop rcx\n"
+  "ret\n";
 
 static char *read_file(const char *path, size_t *len) {
   FILE *f = fopen(path, "rb");
@@ -102,114 +146,53 @@ int K_emit_asm(Program *p, const char *path) {
   return 1;
 }
 
-static void write_main(const char *path) {
-  FILE *f = fopen(path, "wb");
-  if (!f) {
-    fprintf(stderr, "k: cannot write '%s'\n", path);
-    exit(1);
-  }
-  fputs("typedef unsigned long long Value;\n", f);
-  fputs("extern void vm_init(void);\n", f);
-  fputs("extern void K_install_import(void);\n", f);
-  fputs("extern void K_set_args(int argc, char **argv);\n", f);
-  fputs("extern void http_install(void);\n", f);
-  fputs("extern void json_install(void);\n", f);
-  fputs("extern void os_install(void);\n", f);
-  fputs("extern void regex_install(void);\n", f);
-  fputs("extern void csv_install(void);\n", f);
-  fputs("extern void hash_install(void);\n", f);
-  fputs("extern void mathx_install(void);\n", f);
-  fputs("extern void server_install(void);\n", f);
-  fputs("extern void path_install(void);\n", f);
-  fputs("extern Value K_main(Value *args);\n", f);
-  fputs("int main(int argc, char **argv) {\n", f);
-  fputs("  vm_init();\n", f);
-  fputs("  K_set_args(argc, argv);\n", f);
-  fputs("  K_install_import();\n", f);
-  fputs("  http_install();\n", f);
-  fputs("  json_install();\n", f);
-  fputs("  os_install();\n", f);
-  fputs("  regex_install();\n", f);
-  fputs("  csv_install();\n", f);
-  fputs("  hash_install();\n", f);
-  fputs("  mathx_install();\n", f);
-  fputs("  server_install();\n", f);
-  fputs("  path_install();\n", f);
-  fputs("  (void)K_main(0);\n", f);
-  fputs("  return 0;\n", f);
-  fputs("}\n", f);
-  fclose(f);
-}
-
 static char *with_suffix(const char *path, const char *suffix) {
   return xstrfmt("%s%s", path, suffix);
 }
 
-int K_build(Program *p, const char *outpath) {
-  char *asmpath = with_suffix(outpath, ".s");
-  char *mainpath = with_suffix(outpath, "_main.c");
-  if (!K_emit_asm(p, asmpath)) {
-    free(asmpath);
-    free(mainpath);
+int K_link_object(const unsigned char *obj, size_t obj_len, const char *outpath) {
+  char err[512];
+  err[0] = 0;
+  unsigned char *stub = NULL;
+  size_t stub_len = 0;
+  if (!kasm_assemble_buffer(K_STUB_ASM, &stub, &stub_len, err, sizeof(err))) {
+    fprintf(stderr, "k: stub: %s\n", err);
     return 0;
   }
-  write_main(mainpath);
 
-  char *sources[64];
-  int nsources = 0;
-  if (!g_runtime_lib) {
-    sources[nsources++] = xstrfmt("-I%s", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/runtime.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/regions.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/util.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/lexer.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/ast.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/parser.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/resolver.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/interp.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/codegen.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/vm.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/http.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/json.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/osmod.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/regex.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/csvmod.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/format.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/analyze.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/hashmod.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/mathx.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/server.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/pathmod.c", K_SRC_DIR);
-    sources[nsources++] = xstrfmt("%s/driver.c", K_SRC_DIR);
+  KObjInput in[2];
+  in[0].data = stub;
+  in[0].len = stub_len;
+  in[1].data = obj;
+  in[1].len = obj_len;
+
+  int ok;
+  if (g_runtime_lib) {
+    ok = klink_link_archive(in, 2, g_runtime_lib, outpath, err, sizeof(err));
+  } else {
+    ok = klink_link(in, 2, outpath, err, sizeof(err));
   }
+  if (!ok) fprintf(stderr, "k: link: %s\n", err);
+  kasm_free(stub);
+  return ok;
+}
 
-  char *argv[64];
-  int k = 0;
-  argv[k++] = K_CC;
-  argv[k++] = "-O0";
-#if K_MACOS
-  argv[k++] = "-arch";
-  argv[k++] = "x86_64";
-#endif
-  for (int i = 0; i < nsources; i++) argv[k++] = sources[i];
-  argv[k++] = mainpath;
-  argv[k++] = asmpath;
-  if (g_runtime_lib) argv[k++] = (char *)g_runtime_lib;
-  argv[k++] = "-lm";
-#ifdef _WIN32
-  argv[k++] = "-lws2_32";
-#endif
-  argv[k++] = "-o";
-  argv[k++] = (char *)outpath;
-  argv[k] = NULL;
-
-  int code = run_argv(argv);
-  if (code != 0) fprintf(stderr, "k: assembler/linker failed (%d)\n", code);
-
-  for (int i = 0; i < nsources; i++) free(sources[i]);
-  free(asmpath);
-  free(mainpath);
-  return code == 0;
+int K_build(Program *p, const char *outpath) {
+  char *text = cg_generate(p);
+  if (!text) return 0;
+  unsigned char *obj = NULL;
+  size_t obj_len = 0;
+  char err[512];
+  err[0] = 0;
+  if (!kasm_assemble_buffer(text, &obj, &obj_len, err, sizeof(err))) {
+    fprintf(stderr, "k: assemble: %s\n", err);
+    free(text);
+    return 0;
+  }
+  free(text);
+  int ok = K_link_object(obj, obj_len, outpath);
+  kasm_free(obj);
+  return ok;
 }
 
 static long current_pid(void) {
@@ -233,8 +216,6 @@ static void remove_file(const char *path) {
 
 int K_run_native(Program *p) {
   char *out = xstrfmt("K_run_%ld%s", current_pid(), K_EXE_SUFFIX);
-  char *asmpath = with_suffix(out, ".s");
-  char *mainpath = with_suffix(out, "_main.c");
   int built = K_build(p, out);
   int code = 0;
   if (built) {
@@ -242,10 +223,6 @@ int K_run_native(Program *p) {
     code = run_argv(args);
   }
   remove_file(out);
-  remove_file(asmpath);
-  remove_file(mainpath);
-  free(asmpath);
-  free(mainpath);
   free(out);
   if (!built) return 0;
   if (code < 0) {

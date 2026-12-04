@@ -672,8 +672,17 @@ int rt_truthy(Value v) {
   return 1;
 }
 
-void rt_write_value(Str *s, Value v, int repr) {
-  if (v == K_NONE) {
+static void write_short_float(Str *s, double d) {
+  char buf[64];
+  int n = snprintf(buf, sizeof(buf), "%g", d);
+  if (n <= 0) return;
+  char *e = strchr(buf, 'e');
+  if (e && (e[1] == '+' || e[1] == '-') && strlen(e + 2) == 3 && e[2] == '0')
+    memmove(e + 2, e + 3, strlen(e + 3) + 1);
+  str_puts(s, buf);
+}
+
+void rt_write_value(Str *s, Value v, int repr) {  if (v == K_NONE) {
     str_puts(s, "None");
   } else if (v == K_TRUE) {
     str_puts(s, "True");
@@ -687,7 +696,7 @@ void rt_write_value(Str *s, Value v, int repr) {
       case OBJ_FLOAT: {
         double d = ((FloatObj *)o)->d;
         if (d == (double)(int64_t)d) str_printf(s, "%.1f", d);
-        else str_printf(s, "%g", d);
+        else write_short_float(s, d);
         break;
       }
       case OBJ_STRING: {
@@ -1619,6 +1628,63 @@ void K_set_args(int argc, char **argv) {
   if (sysmod) map_put(&((ModuleObj *)(uintptr_t)*sysmod)->attrs, "argv", list);
 }
 
+void K_set_cmdline(const char *cmd) {
+  if (!cmd) {
+    K_set_args(0, NULL);
+    return;
+  }
+  size_t len = strlen(cmd);
+  char *buf = (char *)xmalloc(len + 1);
+  memcpy(buf, cmd, len + 1);
+  int cap = 16;
+  int argc = 0;
+  char **argv = (char **)xmalloc(sizeof(char *) * (size_t)cap);
+  char *p = buf;
+  for (;;) {
+    while (*p == ' ' || *p == '\t') p++;
+    if (!*p) break;
+    char *out = (char *)xmalloc(strlen(p) + 1);
+    size_t n = 0;
+    int quoted = 0;
+    while (*p) {
+      if (!quoted && (*p == ' ' || *p == '\t')) break;
+      if (*p == '\\') {
+        size_t bs = 0;
+        while (p[bs] == '\\') bs++;
+        if (p[bs] == '"') {
+          for (size_t i = 0; i < bs / 2; i++) out[n++] = '\\';
+          if (bs % 2) {
+            out[n++] = '"';
+            p += bs + 1;
+            continue;
+          }
+          p += bs;
+          continue;
+        }
+        for (size_t i = 0; i < bs; i++) out[n++] = '\\';
+        p += bs;
+        continue;
+      }
+      if (*p == '"') {
+        quoted = !quoted;
+        p++;
+        continue;
+      }
+      out[n++] = *p++;
+    }
+    out[n] = 0;
+    if (argc == cap) {
+      cap *= 2;
+      argv = (char **)xrealloc(argv, sizeof(char *) * (size_t)cap);
+    }
+    argv[argc++] = out;
+  }
+  free(buf);
+  K_set_args(argc, argv);
+  for (int i = 0; i < argc; i++) free(argv[i]);
+  free(argv);
+}
+
 static Value bi_read_file(int argc, Value *args) {
   if (argc != 1) rt_fatal("read_file() takes a path");
   char *path = rt_to_cstr(args[0]);
@@ -1756,6 +1822,93 @@ void rt_install_builtins(void) {
   rt_global_set("None", K_NONE);
   (void)bi_import;
   rt_global_set("__import__", rt_builtin("__import__", bi_import));
+}
+
+typedef struct {
+  uint64_t hash;
+  int64_t fn;
+  int64_t args[4];
+  int64_t value;
+} MemoSlot;
+
+static MemoSlot *g_memo;
+static size_t g_memo_cap;
+static size_t g_memo_used;
+
+#define MEMO_MAX_CAP ((size_t)1 << 20)
+
+static uint64_t memo_hash(int64_t fn, int nargs, const int64_t *args) {
+  uint64_t h = 0xcbf29ce484222325ull;
+  h = (h ^ (uint64_t)fn) * 0x100000001b3ull;
+  h = (h ^ (uint64_t)nargs) * 0x100000001b3ull;
+  for (int i = 0; i < nargs; i++) h = (h ^ (uint64_t)args[i]) * 0x100000001b3ull;
+  h ^= h >> 33;
+  h *= 0xff51afd7ed558ccdull;
+  h ^= h >> 33;
+  return h ? h : 1;
+}
+
+static int memo_grow(void) {
+  size_t cap = g_memo_cap ? g_memo_cap * 2 : 256;
+  if (cap > MEMO_MAX_CAP) return 0;
+  MemoSlot *tab = xcalloc(cap, sizeof(MemoSlot));
+  if (g_memo) {
+    for (size_t i = 0; i < g_memo_cap; i++) {
+      MemoSlot *s = &g_memo[i];
+      if (!s->hash) continue;
+      size_t j = (size_t)s->hash & (cap - 1);
+      while (tab[j].hash) j = (j + 1) & (cap - 1);
+      tab[j] = *s;
+    }
+    free(g_memo);
+  }
+  g_memo = tab;
+  g_memo_cap = cap;
+  return 1;
+}
+
+int rt_memo_hit(int64_t fn, int nargs, int64_t *args, int64_t *out) {
+  if (!g_memo_cap || nargs < 0 || nargs > 4) return 0;
+  uint64_t h = memo_hash(fn, nargs, args);
+  size_t mask = g_memo_cap - 1;
+  size_t i = (size_t)h & mask;
+  for (size_t probe = 0; probe < g_memo_cap; probe++) {
+    MemoSlot *s = &g_memo[i];
+    if (!s->hash) return 0;
+    if (s->hash == h && s->fn == fn && !memcmp(s->args, args, sizeof(int64_t) * (size_t)nargs)) {
+      *out = s->value;
+      return 1;
+    }
+    i = (i + 1) & mask;
+  }
+  return 0;
+}
+
+void rt_memo_put(int64_t fn, int nargs, int64_t *args, int64_t value) {
+  if (nargs < 0 || nargs > 4) return;
+  if (g_memo_used * 10 >= g_memo_cap * 7) {
+    if (!memo_grow()) return;
+  }
+  uint64_t h = memo_hash(fn, nargs, args);
+  size_t mask = g_memo_cap - 1;
+  size_t i = (size_t)h & mask;
+  for (size_t probe = 0; probe < g_memo_cap; probe++) {
+    MemoSlot *s = &g_memo[i];
+    if (!s->hash) {
+      s->hash = h;
+      s->fn = fn;
+      memset(s->args, 0, sizeof(s->args));
+      memcpy(s->args, args, sizeof(int64_t) * (size_t)nargs);
+      s->value = value;
+      g_memo_used++;
+      return;
+    }
+    if (s->hash == h && s->fn == fn && !memcmp(s->args, args, sizeof(int64_t) * (size_t)nargs)) {
+      s->value = value;
+      return;
+    }
+    i = (i + 1) & mask;
+  }
 }
 
 Value rt_call(Value fn, Value *args, int n) {

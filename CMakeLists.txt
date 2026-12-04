@@ -12,6 +12,7 @@ file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/src" K_SRC_DIR_CMAKE)
 
 set(K_CORE_SOURCES
   src/util.c
+  src/crtshim.c
   src/runtime.c
   src/regions.c
   src/lexer.c
@@ -19,7 +20,15 @@ set(K_CORE_SOURCES
   src/parser.c
   src/resolver.c
   src/interp.c
+  src/kasm.c
+  src/klink.c
+  src/emit.c
   src/codegen.c
+  src/fastgen.c
+  src/ir.c
+  src/irgen.c
+  src/ira.c
+  src/iremit.c
   src/http.c
   src/json.c
   src/osmod.c
@@ -46,6 +55,7 @@ else()
   set(K_EXE_SUFFIX "")
   if(APPLE)
     set(K_MACOS_FLAG 1)
+    set(K_EXE_SUFFIX ".out")
   else()
     set(K_MACOS_FLAG 0)
   endif()
