@@ -147,6 +147,8 @@ In particular it does **not** claim to beat C++ on speed or Rust on safety:
 - there are no static types, borrow checking, or formal correctness proofs;
 - lambdas do not close over enclosing function locals (free names resolve to
   globals);
+- recursion is capped at 2000 nested calls and expressions at 1000 levels of
+  nesting; both are reported as errors instead of crashing the process;
 - no exceptions, generics, or self-hosting;
 - only x86-64 native codegen is implemented.
 

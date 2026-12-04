@@ -117,14 +117,18 @@ void *vec_pop(Vec *v) {
 
 void *arena_alloc(Arena *a, size_t n) {
   n = (n + 15u) & ~15u;
-  if (a->used + n > a->cap) {
-    size_t next = a->cap ? a->cap * 2 : 1 << 16;
-    while (next < a->used + n) next *= 2;
-    a->base = xrealloc(a->base, next);
-    a->cap = next;
+  ArenaBlock *b = a->head;
+  if (!b || b->used + n > b->cap) {
+    size_t cap = n > (1u << 16) ? n : (1u << 16);
+    b = xmalloc(sizeof(*b));
+    b->next = a->head;
+    b->data = xmalloc(cap);
+    b->used = 0;
+    b->cap = cap;
+    a->head = b;
   }
-  void *p = a->base + a->used;
-  a->used += n;
+  void *p = b->data + b->used;
+  b->used += n;
   memset(p, 0, n);
   return p;
 }

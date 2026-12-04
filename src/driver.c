@@ -5,6 +5,9 @@
 #include <string.h>
 
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 #include <process.h>
 static int run_argv(char **argv) {
   return (int)_spawnvp(_P_WAIT, argv[0], (const char *const *)argv);
@@ -145,10 +148,14 @@ static char *with_suffix(const char *path, const char *suffix) {
 int K_build(Program *p, const char *outpath) {
   char *asmpath = with_suffix(outpath, ".s");
   char *mainpath = with_suffix(outpath, "_main.c");
-  if (!K_emit_asm(p, asmpath)) return 0;
+  if (!K_emit_asm(p, asmpath)) {
+    free(asmpath);
+    free(mainpath);
+    return 0;
+  }
   write_main(mainpath);
 
-  char *sources[32];
+  char *sources[64];
   int nsources = 0;
   if (!g_runtime_lib) {
     sources[nsources++] = xstrfmt("-I%s", K_SRC_DIR);
@@ -176,7 +183,7 @@ int K_build(Program *p, const char *outpath) {
     sources[nsources++] = xstrfmt("%s/driver.c", K_SRC_DIR);
   }
 
-  char *argv[32];
+  char *argv[64];
   int k = 0;
   argv[k++] = K_CC;
   argv[k++] = "-O0";
@@ -205,11 +212,51 @@ int K_build(Program *p, const char *outpath) {
   return code == 0;
 }
 
+static long current_pid(void) {
+#ifdef _WIN32
+  return (long)_getpid();
+#else
+  return (long)getpid();
+#endif
+}
+
+static void remove_file(const char *path) {
+  for (int i = 0; i < 20; i++) {
+    if (!remove(path)) return;
+#ifdef _WIN32
+    Sleep(25);
+#else
+    usleep(25000);
+#endif
+  }
+}
+
 int K_run_native(Program *p) {
-  const char *out = "K_run" K_EXE_SUFFIX;
-  if (!K_build(p, out)) return 0;
-  char *argv[] = {(char *)out, NULL};
-  return run_argv(argv) == 0;
+  char *out = xstrfmt("K_run_%ld%s", current_pid(), K_EXE_SUFFIX);
+  char *asmpath = with_suffix(out, ".s");
+  char *mainpath = with_suffix(out, "_main.c");
+  int built = K_build(p, out);
+  int code = 0;
+  if (built) {
+    char *args[] = {out, NULL};
+    code = run_argv(args);
+  }
+  remove_file(out);
+  remove_file(asmpath);
+  remove_file(mainpath);
+  free(asmpath);
+  free(mainpath);
+  free(out);
+  if (!built) return 0;
+  if (code < 0) {
+    fprintf(stderr, "k: program terminated abnormally (0x%08X)\n", (unsigned)code);
+    return 0;
+  }
+  if (code != 0) {
+    fprintf(stderr, "k: program exited with status %d\n", code);
+    return 0;
+  }
+  return 1;
 }
 
 static Map g_module_cache;

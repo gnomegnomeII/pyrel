@@ -120,14 +120,31 @@ static void read_string(Lexer *l) {
   l->items[l->len - 1].col = col;
 }
 
+static int is_digit(char c) {
+  return c >= '0' && c <= '9';
+}
+
 static void read_number(Lexer *l) {
   size_t start = l->pos;
   int is_float = 0;
-  while (l->pos < l->srclen && l->src[l->pos] >= '0' && l->src[l->pos] <= '9') advance(l);
-  if (l->pos < l->srclen && l->src[l->pos] == '.' && peek_at(l, 1) >= '0' && peek_at(l, 1) <= '9') {
+  if (l->src[l->pos] == '.') {
     is_float = 1;
     advance(l);
-    while (l->pos < l->srclen && l->src[l->pos] >= '0' && l->src[l->pos] <= '9') advance(l);
+  }
+  while (l->pos < l->srclen && is_digit(l->src[l->pos])) advance(l);
+  if (!is_float && l->pos < l->srclen && l->src[l->pos] == '.') {
+    is_float = 1;
+    advance(l);
+    while (l->pos < l->srclen && is_digit(l->src[l->pos])) advance(l);
+  }
+  if (l->pos < l->srclen && (l->src[l->pos] == 'e' || l->src[l->pos] == 'E')) {
+    size_t q = l->pos + 1;
+    if (q < l->srclen && (l->src[q] == '+' || l->src[q] == '-')) q++;
+    if (q < l->srclen && is_digit(l->src[q])) {
+      while (l->pos <= q) advance(l);
+      while (l->pos < l->srclen && is_digit(l->src[l->pos])) advance(l);
+      is_float = 1;
+    }
   }
   char *text = xstrndup(l->src + start, l->pos - start);
   push(l, is_float ? TK_FLOAT : TK_NUMBER);
@@ -232,6 +249,10 @@ int lex(Lexer *lx, const char *src) {
       continue;
     }
     if (c >= '0' && c <= '9') {
+      read_number(lx);
+      continue;
+    }
+    if (c == '.' && is_digit(peek_at(lx, 1))) {
       read_number(lx);
       continue;
     }

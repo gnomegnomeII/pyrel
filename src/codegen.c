@@ -31,9 +31,9 @@ static void emit(Cg *cg, const char *fmt, ...) {
   const char **r64 = K_MACOS ? REG64_SYS : REG64_WIN;
   const char **r32 = K_MACOS ? REG32_SYS : REG32_WIN;
   for (char *p = buf; *p;) {
-    if (K_MACOS && !strncmp(p, "K_", 8)) {
+    if (K_MACOS && !strncmp(p, "K_", 2)) {
       str_puts(&cg->out, "_K_");
-      p += 8;
+      p += 2;
       continue;
     }
     if (K_MACOS && !strncmp(p, "call rt_", 8)) {
@@ -43,7 +43,7 @@ static void emit(Cg *cg, const char *fmt, ...) {
     }
     if (K_MACOS && !strncmp(p, ".section .rdata", 15)) {
       str_puts(&cg->out, ".section __TEXT,__const");
-      p += 20;
+      p += 15;
       continue;
     }
     if (p[0] == '@' && p[1] >= '1' && p[1] <= '4') {

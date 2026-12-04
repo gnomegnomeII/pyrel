@@ -208,6 +208,8 @@ void rt_setitem(Value obj, Value idx, Value v);
 Value rt_getattr(Value obj, const char *name);
 void rt_setattr(Value obj, const char *name, Value v);
 Value rt_call(Value fn, Value *args, int n);
+void rt_enter_call(void);
+void rt_leave_call(void);
 Value rt_iter(Value v);
 Value rt_iter_next(Value it);
 

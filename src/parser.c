@@ -318,6 +318,7 @@ static Expr *parse_prefix(Parser *p) {
 }
 
 static Expr *parse_expr(Parser *p, int min_prec) {
+  if (++p->depth > 1000) fail(p, cur(p), "expression nested too deeply");
   Expr *left = parse_prefix(p);
   for (;;) {
     int pr = precedence(peek(p));
@@ -330,6 +331,7 @@ static Expr *parse_expr(Parser *p, int min_prec) {
     node->as.bin.right = right;
     left = node;
   }
+  p->depth--;
   return left;
 }
 

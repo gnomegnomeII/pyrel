@@ -18,6 +18,9 @@ static Map g_globals;
 static Map g_literals;
 static Map g_builtin_modules;
 
+static int g_call_depth;
+static int g_call_limit = 2000;
+
 typedef struct {
   Value *frame;
   int count;
@@ -52,6 +55,15 @@ void rt_fatal(const char *fmt, ...) {
   va_end(ap);
   fputc('\n', stderr);
   exit(1);
+}
+
+void rt_enter_call(void) {
+  if (g_call_limit > 0 && ++g_call_depth > g_call_limit)
+    rt_fatal("recursion limit exceeded (%d nested calls)", g_call_limit);
+}
+
+void rt_leave_call(void) {
+  if (g_call_depth > 0) g_call_depth--;
 }
 
 static unsigned map_hash(const char *s) {
@@ -1760,7 +1772,9 @@ Value rt_call(Value fn, Value *args, int n) {
           for (int i = 0; i < n; i++) passed[i] = args[i];
           for (int i = n; i < f->arity; i++) passed[i] = K_NONE;
         }
+        rt_enter_call();
         Value r = ((Value (*)(Value *))f->native)(passed);
+        rt_leave_call();
         if (passed != args) free(passed);
         return r;
       }

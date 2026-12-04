@@ -5,7 +5,7 @@
 | type | examples |
 | --- | --- |
 | int | `1`, `-42`, `2 ** 10`, `7 // 2` |
-| float | `1.5`, `9 / 3` |
+| float | `1.5`, `.5`, `1e3`, `2.5e-3`, `9 / 3` |
 | str | `"hello"`, `'world'`, `"a" + "b"`, `"ab" * 3` |
 | bool | `True`, `False` |
 | None | `None` |

@@ -13,6 +13,7 @@ typedef struct {
   int pos;
   Arena *arena;
   int next_fn_id;
+  int depth;
   char *error;
   int error_line;
   int error_col;

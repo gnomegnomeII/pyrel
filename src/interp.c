@@ -141,6 +141,7 @@ static void exec_block(Block *b, Value *frame) {
 
 static Value call_ast_function(Stmt *def, Value *args, int n) {
   int slots = def->as.def.nslots > 0 ? def->as.def.nslots : 1;
+  rt_enter_call();
   Value *frame = xcalloc((size_t)slots, sizeof(Value));
   rt_push_root(frame, slots);
   for (int i = 0; i < def->as.def.nparams && i < n; i++) frame[i] = args[i];
@@ -157,6 +158,7 @@ static Value call_ast_function(Stmt *def, Value *args, int n) {
   g_vm->ret = saved_ret;
   rt_pop_root();
   free(frame);
+  rt_leave_call();
   return result;
 }
 

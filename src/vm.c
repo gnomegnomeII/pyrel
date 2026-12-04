@@ -369,30 +369,35 @@ static void compile_loop(Chunk *c, Stmt *s) {
 }
 
 typedef struct {
-  Value stack[2048];
+  Value *stack;
   int sp;
   Chunk *chunk;
   Value *locals;
   int nlocals;
 } Frame;
 
+#define FRAME_STACK 2048
+
 static Value run_chunk(Chunk *c, Value *locals, int nlocals);
 
 static Value vm_call(Value fn, Value *args, int n) {
   VMFuncObj *f = (VMFuncObj *)(uintptr_t)fn;
   int slots = f->nslots > 0 ? f->nslots : 1;
+  rt_enter_call();
   Value *locals = xcalloc((size_t)slots, sizeof(Value));
   rt_push_root(locals, slots);
   for (int i = 0; i < f->arity && i < n; i++) locals[i] = args[i];
   Value result = run_chunk((Chunk *)f->chunk, locals, slots);
   rt_pop_root();
   free(locals);
+  rt_leave_call();
   return result;
 }
 
 static Value run_chunk(Chunk *c, Value *locals, int nlocals) {
   Frame frame;
   memset(&frame, 0, sizeof(frame));
+  frame.stack = xmalloc(FRAME_STACK * sizeof(Value));
   frame.chunk = c;
   frame.locals = locals;
   frame.nlocals = nlocals;
@@ -556,11 +561,13 @@ static Value run_chunk(Chunk *c, Value *locals, int nlocals) {
       case VOP_RETURN: {
         Value result = frame.stack[frame.sp - 1];
         rt_pop_root();
+        free(frame.stack);
         return result;
       }
     }
   }
   rt_pop_root();
+  free(frame.stack);
   return K_NONE;
 }
 

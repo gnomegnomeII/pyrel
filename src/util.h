@@ -33,10 +33,15 @@ typedef struct {
 void vec_push(Vec *v, void *p);
 void *vec_pop(Vec *v);
 
-typedef struct {
-  char *base;
+typedef struct ArenaBlock {
+  struct ArenaBlock *next;
+  char *data;
   size_t used;
   size_t cap;
+} ArenaBlock;
+
+typedef struct {
+  ArenaBlock *head;
 } Arena;
 
 void *arena_alloc(Arena *a, size_t n);
