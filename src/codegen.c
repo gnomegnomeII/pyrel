@@ -16,8 +16,8 @@ static int name_reassigned(Program *p, const char *name);
 static int name_reassigned_expr(Expr *e, const char *name);
 static int block_reassigns(Block *b, const char *name);
 
-#ifndef K_MACOS
-#define K_MACOS 0
+#ifndef PYREL_MACOS
+#define PYREL_MACOS 0
 #endif
 
 static int alloc_slot(Cg *cg) {
@@ -35,11 +35,26 @@ static void emit_call_runtime(Cg *cg, const char *name) {
   emit(cg, "call %s", name);
 }
 
+/* A comparison in an integer loop is the hottest branch in any program, and
+   routing it through rt_truthy meant two calls per iteration. Booleans are
+   tag 3, so a value that admits to being one is tested inline; everything
+   else still goes through rt_truthy. */
 static void emit_truthy_jump(Cg *cg, int target, int jump_if_true) {
+  int slow = new_label(cg);
+  int done = new_label(cg);
+  emit(cg, "mov r9d, eax");
+  emit(cg, "and r9d, 3");
+  emit(cg, "cmp r9d, 3");
+  emit(cg, "jne .L%d", slow);
+  emit(cg, "cmp rax, 3");
+  emit(cg, "%s .L%d", jump_if_true ? "je" : "jne", target);
+  emit(cg, "jmp .L%d", done);
+  mark(cg, slow);
   emit(cg, "mov @1, rax");
   emit_call_runtime(cg, "rt_truthy");
   emit(cg, "test eax, eax");
   emit(cg, "%s .L%d", jump_if_true ? "jnz" : "jz", target);
+  mark(cg, done);
 }
 
 static void emit_load_var(Cg *cg, Expr *e) {
@@ -59,6 +74,21 @@ static void emit_store_named(Cg *cg, const char *name, int slot) {
     emit(cg, "mov @2, rax");
     emit_call_runtime(cg, "rt_global_set");
   }
+}
+
+/* Both operands are tagged ints, so a 61-bit payload plus two tag bits is the
+   whole domain. `add r10, r11` lands on tag bits "10" and `sub 1` fixes them;
+   the result is only legal if its payload survived in 61 bits, so the tagged
+   word is compared against the tagged bounds rather than untagged and
+   re-tagged. Out of range falls through to the runtime, which promotes to
+   float instead of wrapping. */
+static void emit_bound_guard(Cg *cg, int slow) {
+  emit(cg, "movabs rdx, 0x3FFFFFFFFFFFFFFD");
+  emit(cg, "cmp r10, rdx");
+  emit(cg, "jg .L%d", slow);
+  emit(cg, "movabs rdx, 0xC000000000000001");
+  emit(cg, "cmp r10, rdx");
+  emit(cg, "jl .L%d", slow);
 }
 
 static void emit_int_arith(Cg *cg, int temp, int is_add, const char *op) {
@@ -81,12 +111,83 @@ static void emit_int_arith(Cg *cg, int temp, int is_add, const char *op) {
     emit(cg, "sub r10, r11");
     emit(cg, "add r10, 1");
   }
+  emit_bound_guard(cg, slow);
   emit(cg, "mov rax, r10");
   emit(cg, "jmp .L%d", done);
   mark(cg, slow);
   emit(cg, "mov @1, [rbp-%d]", temp * 8);
   emit(cg, "mov @2, rax");
   emit_call_runtime(cg, op);
+  mark(cg, done);
+}
+
+/* Multiply untags both sides, so the product is a 63-bit signed quantity and
+   the overflow flag alone is not enough to know it stayed inside the
+   language's 61-bit integers. */
+static void emit_int_mul(Cg *cg, int temp) {
+  int slow = new_label(cg);
+  int done = new_label(cg);
+  emit(cg, "mov r11, rax");
+  emit(cg, "mov r10, [rbp-%d]", temp * 8);
+  emit(cg, "mov r9d, r10d");
+  emit(cg, "and r9d, 3");
+  emit(cg, "cmp r9d, 1");
+  emit(cg, "jne .L%d", slow);
+  emit(cg, "mov r9d, r11d");
+  emit(cg, "and r9d, 3");
+  emit(cg, "cmp r9d, 1");
+  emit(cg, "jne .L%d", slow);
+  emit(cg, "sar r10, 2");
+  emit(cg, "sar r11, 2");
+  emit(cg, "imul r10, r11");
+  emit(cg, "jo .L%d", slow);
+  emit_bound_guard(cg, slow);
+  emit(cg, "shl r10, 2");
+  emit(cg, "or r10, 1");
+  emit(cg, "mov rax, r10");
+  emit(cg, "jmp .L%d", done);
+  mark(cg, slow);
+  emit(cg, "mov @1, [rbp-%d]", temp * 8);
+  emit(cg, "mov @2, rax");
+  emit_call_runtime(cg, "rt_mul");
+  mark(cg, done);
+}
+
+/* Tagged ints order the same as their payloads because the tag sits below the
+   value, so one cmp answers the comparison. The result is a boolean: PYREL_TRUE
+   is 3, PYREL_FALSE is 7, and both fit in a 32-bit register. */
+static void emit_int_cmp(Cg *cg, int temp, int op, const char *opname) {
+  int slow = new_label(cg);
+  int done = new_label(cg);
+  const char *cc = "e";
+  switch (op) {
+    case OP_EQ: cc = "e"; break;
+    case OP_NE: cc = "ne"; break;
+    case OP_LT: cc = "l"; break;
+    case OP_LE: cc = "le"; break;
+    case OP_GT: cc = "g"; break;
+    case OP_GE: cc = "ge"; break;
+    default: break;
+  }
+  emit(cg, "mov r11, rax");
+  emit(cg, "mov r10, [rbp-%d]", temp * 8);
+  emit(cg, "mov r9d, r10d");
+  emit(cg, "and r9d, 3");
+  emit(cg, "cmp r9d, 1");
+  emit(cg, "jne .L%d", slow);
+  emit(cg, "mov r9d, r11d");
+  emit(cg, "and r9d, 3");
+  emit(cg, "cmp r9d, 1");
+  emit(cg, "jne .L%d", slow);
+  emit(cg, "cmp r10, r11");
+  emit(cg, "mov eax, 7");
+  emit(cg, "mov ecx, 3");
+  emit(cg, "cmov%s eax, ecx", cc);
+  emit(cg, "jmp .L%d", done);
+  mark(cg, slow);
+  emit(cg, "mov @1, [rbp-%d]", temp * 8);
+  emit(cg, "mov @2, rax");
+  emit_call_runtime(cg, opname);
   mark(cg, done);
 }
 
@@ -131,6 +232,25 @@ static void emit_expr(Cg *cg, Expr *e) {
       if (e->as.bin.op == OP_ADD || e->as.bin.op == OP_SUB) {
         emit_int_arith(cg, temp, e->as.bin.op == OP_ADD,
                        e->as.bin.op == OP_ADD ? "rt_add" : "rt_sub");
+        break;
+      }
+      if (e->as.bin.op == OP_MUL) {
+        emit_int_mul(cg, temp);
+        break;
+      }
+      if (e->as.bin.op == OP_EQ || e->as.bin.op == OP_NE ||
+          e->as.bin.op == OP_LT || e->as.bin.op == OP_LE ||
+          e->as.bin.op == OP_GT || e->as.bin.op == OP_GE) {
+        const char *cmpop = "rt_lt";
+        switch (e->as.bin.op) {
+          case OP_EQ: cmpop = "rt_eq"; break;
+          case OP_NE: cmpop = "rt_ne"; break;
+          case OP_LE: cmpop = "rt_le"; break;
+          case OP_GT: cmpop = "rt_gt"; break;
+          case OP_GE: cmpop = "rt_ge"; break;
+          default: break;
+        }
+        emit_int_cmp(cg, temp, e->as.bin.op, cmpop);
         break;
       }
       emit(cg, "mov @1, [rbp-%d]", temp * 8);
@@ -252,7 +372,7 @@ static void emit_expr(Cg *cg, Expr *e) {
     case EX_LAMBDA: {
       emit(cg, "lea @1, [rip+.LC%d]", cg_string(cg, "lambda"));
       emit(cg, "mov edx, %d", e->as.lambda.nparams);
-      emit(cg, "lea @3, [rip+K_fn_%d]", e->as.lambda.fn_id);
+      emit(cg, "lea @3, [rip+PYREL_fn_%d]", e->as.lambda.fn_id);
       emit(cg, "mov @4d, 0");
       emit_call_runtime(cg, "rt_func");
       break;
@@ -263,7 +383,7 @@ static void emit_expr(Cg *cg, Expr *e) {
 static void emit_make_func(Cg *cg, Stmt *s) {
   emit(cg, "lea @1, [rip+.LC%d]", cg_string(cg, s->as.def.name));
   emit(cg, "mov edx, %d", s->as.def.nparams);
-  emit(cg, "lea @3, [rip+K_fn_%d]", s->as.def.fn_id);
+  emit(cg, "lea @3, [rip+PYREL_fn_%d]", s->as.def.fn_id);
   emit(cg, "mov @4d, 0");
   emit_call_runtime(cg, "rt_func");
 }
@@ -585,7 +705,7 @@ static void emit_function(Cg *cg, const char *name, int fn_id, Block *body, int 
   Counter counter;
   counter.n = nlocals;
   count_block(&counter, body);
-  int reserve = K_MACOS ? 0 : 32;
+  int reserve = PYREL_MACOS ? 0 : 32;
   int frame = ((reserve + counter.n * 8 + 15) / 16) * 16;
   cg->slot_top = nlocals;
   cg->frame_size = frame;
@@ -834,7 +954,7 @@ char *cg_generate(Program *p) {
     Stmt *s = defs.data[i];
     IrEntry *e = irgen_entry(irs, s->as.def.fn_id);
     int ir_ok = e && e->ok && e->ir;
-    char *name = xstrfmt(ir_ok ? "K_gen_%d" : "K_fn_%d", s->as.def.fn_id);
+    char *name = xstrfmt(ir_ok ? "PYREL_gen_%d" : "PYREL_fn_%d", s->as.def.fn_id);
     emit_function(&cg, name, s->as.def.fn_id, s->as.def.body, s->as.def.nslots, s->as.def.nparams);
     free(name);
     if (ir_ok) {
@@ -863,12 +983,12 @@ char *cg_generate(Program *p) {
     body->items[0] = ret;
     body->n = 1;
     body->cap = 1;
-    char *name = xstrfmt("K_fn_%d", e->as.lambda.fn_id);
+    char *name = xstrfmt("PYREL_fn_%d", e->as.lambda.fn_id);
     emit_function(&cg, name, e->as.lambda.fn_id, body, e->as.lambda.nslots, e->as.lambda.nparams);
     free(name);
   }
 
-  emit_function(&cg, "K_main", -1, p->body, 0, 0);
+  emit_function(&cg, "PYREL_main", -1, p->body, 0, 0);
 
   emit(&cg, ".section .rdata,\"dr\"");
   for (size_t i = 0; i < cg.e.strings.len; i++) {

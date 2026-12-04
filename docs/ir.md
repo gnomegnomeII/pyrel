@@ -1,7 +1,7 @@
 # k low-level IR
 
 The native backend lowers eligible functions through a flat SSA IR before
-emitting assembly. The IR is internal; `k ir <file.k>` prints it.
+emitting assembly. The IR is internal; `pyrel ir <file.pyl>` prints it.
 
 ## Shape
 
@@ -63,5 +63,5 @@ callee-saved register or a stack slot. Intervals are not split.
 A function enters the IR when it is a top-level definition, its name is unique
 and never reassigned, it takes at most four parameters, every slot it mentions is
 int or bool, and every function it calls is also eligible. Every function still
-gets a generic `K_gen_<id>` body, which is the wrapper's fallback for arguments
+gets a generic `PYREL_gen_<id>` body, which is the wrapper's fallback for arguments
 that fail the boxed-int check at runtime.

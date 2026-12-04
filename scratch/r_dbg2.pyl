@@ -1,0 +1,18 @@
+import reval as ev
+import rprint as pr
+
+def show(src):
+    r = ev.ev_run(src)
+    if type(r) == "dict" and r["t"] == "err":
+        print(src + " => ERR " + r["m"])
+    else:
+        print(src + " => " + pr.pr_show(r, 7))
+
+def main():
+    ev.ev_install(ev.ev_global())
+    show("1:3")
+    show("c(1,2,3)")
+    show("for (i in c(1,2,3)) print(i)")
+    show("for (i in 1:3) { print(i) }")
+
+main()

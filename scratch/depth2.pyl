@@ -1,0 +1,11 @@
+def deeper(n):
+    if n <= 0:
+        return {"t": "leaf"}
+    x = deeper(n - 1)
+    return x
+
+i = 25
+while i <= 400:
+    r = deeper(i)
+    print(str(i) + " -> " + r["t"])
+    i = i * 2

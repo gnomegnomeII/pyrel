@@ -144,6 +144,7 @@ static void stack_off_to_move(Em *em, IrVal v, Move *m) {
 
 static void jump_moves(Em *em, IrBlockId target, uint32_t off, int n) {
   IrBlock *tb = &em->f->blocks[target];
+  (void)n;
   Move mv[128];
   int nm = 0;
   for (uint32_t i = 0; i < tb->nparams && nm < 128; i++) {
@@ -164,6 +165,7 @@ static void jump_moves(Em *em, IrBlockId target, uint32_t off, int n) {
 
 static void emit_jmp(Em *em, IrBlock *b, IrInst *t) {
   IrBlockId target = t->args[0];
+  (void)b;
   jump_moves(em, target, (uint32_t)t->imm, t->nargs);
   ins(em->s, "jmp .Lir%d_b%u", em->f->fn_id, target);
 }
@@ -298,6 +300,20 @@ static void emit_bin(Em *em, IrInst *in) {
       store_val(em, in->dst, "rax");
       return;
     }
+    /* x86 has no two-operand imul with an immediate: the constant has to be
+       the third operand, or live in a register. The old fallthrough emitted
+       "imul rax, 5", which assembled as a load from address 0. */
+    if (op == IR_MUL) {
+      load_val(em, "rax", av);
+      if (k >= -2147483648LL && k <= 2147483647LL) {
+        ins(em->s, "imul rax, rax, %lld", (long long)k);
+      } else {
+        ins(em->s, "mov r10, %lld", (long long)k);
+        ins(em->s, "imul rax, r10");
+      }
+      store_val(em, in->dst, "rax");
+      return;
+    }
   }
   if (dreg >= 0 && dreg == areg) {
     ins(em->s, "%s %s, %s", mn, ALLREGS[dreg], bo);
@@ -310,7 +326,6 @@ static void emit_bin(Em *em, IrInst *in) {
 
 static void emit_inst(Em *em, IrInst *in) {
   IrAlloc *a = em->a;
-  IrFunc *f = em->f;
   switch (in->op) {
     case IR_CONST: {
       int dreg = a->loc[in->dst].reg;
@@ -356,7 +371,7 @@ static void emit_inst(Em *em, IrInst *in) {
         mv[i].dreg = ARGREG[i];
       }
       emit_moves(em, mv, in->nargs);
-      ins(em->s, "call K_fast_%d", (int)in->imm);
+      ins(em->s, "call PYREL_fast_%d", (int)in->imm);
       store_val(em, in->dst, "rax");
       break;
     }
@@ -389,8 +404,8 @@ static void emit_block(Em *em, IrBlockId bi) {
 static void emit_wrapper(Em *em) {
   IrFunc *f = em->f;
   int slow = f->fn_id * 1000 + 997;
-  ins(em->s, ".globl K_fn_%d", f->fn_id);
-  ins(em->s, "K_fn_%d:", f->fn_id);
+  ins(em->s, ".globl PYREL_fn_%d", f->fn_id);
+  ins(em->s, "PYREL_fn_%d:", f->fn_id);
   for (uint32_t i = 0; i < f->nparams; i++) {
     ins(em->s, "mov rax, [@1+%d]", (int)i * 8);
     ins(em->s, "and eax, 3");
@@ -408,7 +423,7 @@ static void emit_wrapper(Em *em) {
   for (int i = (int)f->nparams - 1; i >= 0; i--)
     ins(em->s, "pop %s", ARGREG[i]);
   ins(em->s, "sub rsp, 8");
-  ins(em->s, "call K_fast_%d", f->fn_id);
+  ins(em->s, "call PYREL_fast_%d", f->fn_id);
   ins(em->s, "add rsp, 8");
   ins(em->s, "shl rax, 2");
   ins(em->s, "or rax, 1");
@@ -416,7 +431,7 @@ static void emit_wrapper(Em *em) {
   ins(em->s, "pop rdi");
   ins(em->s, "ret");
   ins(em->s, ".Lir%d_w:", f->fn_id);
-  ins(em->s, "jmp K_gen_%d", f->fn_id);
+  ins(em->s, "jmp PYREL_gen_%d", f->fn_id);
   (void)slow;
 }
 
@@ -444,8 +459,8 @@ char *ir_emit_asm(IrFunc *f, IrAlloc *a, int nslots_hint) {
 
   ins(&s, ".text");
   ins(&s, ".p2align 4");
-  ins(&s, ".globl K_fast_%d", f->fn_id);
-  ins(&s, "K_fast_%d:", f->fn_id);
+  ins(&s, ".globl PYREL_fast_%d", f->fn_id);
+  ins(&s, "PYREL_fast_%d:", f->fn_id);
   for (int i = 4; i < 9; i++)
     if (em.saved_mask & (1 << i)) ins(&s, "push %s", ALLREGS[i]);
   ins(&s, "push rbp");

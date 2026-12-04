@@ -1,0 +1,18 @@
+import time
+
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+def main():
+    n = 0
+    while n < 32:
+        n = n + 1
+    t0 = time.nanos()
+    r = fib(n)
+    t1 = time.nanos()
+    print(r)
+    print(t1 - t0)
+
+main()

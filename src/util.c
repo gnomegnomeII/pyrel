@@ -1,4 +1,5 @@
 #include "util.h"
+#include "safe.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -6,7 +7,7 @@
 #include <string.h>
 
 static void oom(void) {
-  fputs("k language: out of memory\n", stderr);
+  fputs("pyrel: out of memory\n", stderr);
   exit(1);
 }
 
@@ -17,7 +18,9 @@ void *xmalloc(size_t n) {
 }
 
 void *xcalloc(size_t n, size_t sz) {
-  void *p = calloc(n ? n : 1, sz ? sz : 1);
+  size_t total = 0;
+  if (pyrel_size_ovf(n, sz, 1, &total)) oom();
+  void *p = calloc(total, 1);
   if (!p) oom();
   return p;
 }

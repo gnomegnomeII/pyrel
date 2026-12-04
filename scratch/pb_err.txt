@@ -1,0 +1,26 @@
+[par] setup enter
+[par] cs ok
+[par] cv_go ok
+[par] cv_done ok
+[par] creating thread
+[par] create returned
+[par] worker start
+[par] worker init ok
+[par] creating thread
+[par] create returned
+[par] creating thread
+[par] worker start
+[par] worker init ok
+[par] worker start
+[par] worker init ok
+[par] create returned
+[par] creating thread
+[par] create returned
+[par] creating thread
+[par] worker start
+[par] worker init ok
+[par] worker start
+[par] create returned
+[par] setup done
+[par] workers returning
+[par] worker init ok

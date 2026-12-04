@@ -1,0 +1,52 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "pyrel",
+  "scopeName": "source.pyrel",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#builtins" },
+    { "include": "#functions" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [{ "name": "comment.line.number-sign.pyrel", "match": "#.*$" }]
+    },
+    "strings": {
+      "patterns": [{
+        "name": "string.quoted.pyrel",
+        "begin": "\"",
+        "end": "\"",
+        "patterns": [{ "name": "constant.character.escape.pyrel", "match": "\\\\." }]
+      }, {
+        "name": "string.quoted.single.pyrel",
+        "begin": "'",
+        "end": "'",
+        "patterns": [{ "name": "constant.character.escape.pyrel", "match": "\\\\." }]
+      }]
+    },
+    "numbers": {
+      "patterns": [{ "name": "constant.numeric.pyrel", "match": "\\b\\d+(\\.\\d+)?\\b" }]
+    },
+    "keywords": {
+      "patterns": [{
+        "name": "keyword.control.pyrel",
+        "match": "\\b(def|class|if|elif|else|while|for|in|return|break|continue|import|from|as|lambda|pass|and|or|not|True|False|None)\\b"
+      }]
+    },
+    "builtins": {
+      "patterns": [{
+        "name": "support.function.pyrel",
+        "match": "\\b(print|input|len|range|str|int|float|type|abs|min|max|sum|assert|map|filter|reduce|enumerate|zip|sorted|reversed|join|split|format|http_get|http_post|http_request|urlencode)\\b"
+      }]
+    },
+    "functions": {
+      "patterns": [{
+        "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+        "captures": { "1": { "name": "entity.name.function.pyrel" } }
+      }]
+    }
+  }
+}

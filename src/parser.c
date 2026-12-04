@@ -450,6 +450,7 @@ static Stmt *parse_for(Parser *p) {
   s->as.forloop.iter = iter;
   s->as.forloop.body = body;
   s->as.forloop.slot = -1;
+  s->as.forloop.cell = -1;
   return s;
 }
 
@@ -557,6 +558,7 @@ static Stmt *parse_simple(Parser *p) {
       s->as.assign.name = xstrdup(e->as.s);
       s->as.assign.value = value;
       s->as.assign.slot = -1;
+      s->as.assign.cell = -1;
       return s;
     }
     if (e->kind == EX_INDEX) {
@@ -579,6 +581,7 @@ static Stmt *parse_simple(Parser *p) {
       s->as.assign.name = xstrdup(e->as.s);
       s->as.assign.value = value;
       s->as.assign.slot = -1;
+      s->as.assign.cell = -1;
       return s;
     }
     if (e->kind == EX_ATTR) {

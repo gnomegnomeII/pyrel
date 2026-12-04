@@ -1,0 +1,7 @@
+import sys
+import reval as ev
+import rgram as g
+import rtypes as t
+g.PDBG[0] = 1
+b = g.pg_parse("print((1) + 2)")
+print(b)

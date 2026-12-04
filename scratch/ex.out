@@ -1,0 +1,8 @@
+Hello, pyrel
+upper HELLO, PYREL
+lower hello, pyrel
+length 12
+char H
+concat abc
+repeat ababab
+encoded hello%20world

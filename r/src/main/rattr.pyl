@@ -1,0 +1,131 @@
+import rtypes as t
+import rvec as v
+
+def at_names(x):
+    return t.names_of(x)
+
+def at_set_names(x, n):
+    return t.attr_put(x, "names", n)
+
+def at_dim(x):
+    return t.dim_of(x)
+
+def at_set_dim(x, d):
+    return t.attr_put(x, "dim", d)
+
+def at_dimnames(x):
+    return t.attr_get(x, "dimnames")
+
+def at_set_dimnames(x, d):
+    return t.attr_put(x, "dimnames", d)
+
+def at_class(x):
+    return t.class_attr(x)
+
+def at_set_class(x, c):
+    return t.attr_put(x, "class", c)
+
+def at_drop_class(x):
+    return t.attr_drop(x, "class")
+
+def at_nrow(x):
+    d = at_dim(x)
+    if d == None:
+        return None
+    dv = t.vec(d)
+    if len(dv) < 2:
+        return None
+    return dv[0]
+
+def at_ncol(x):
+    d = at_dim(x)
+    if d == None:
+        return None
+    dv = t.vec(d)
+    if len(dv) < 2:
+        return None
+    return dv[1]
+
+def at_prod(dv):
+    p = 1
+    i = 0
+    while i < len(dv):
+        p = p * int(dv[i])
+        i = i + 1
+    return p
+
+def at_matrix(x, nr, nc):
+    vals = t.vec(x)
+    need = nr * nc
+    out = []
+    i = 0
+    while i < need:
+        if len(vals) == 0:
+            out.append(t.na())
+        else:
+            out.append(vals[i % len(vals)])
+        i = i + 1
+    y = t.atomic(t.tag(x), out, t.att(x))
+    return t.attr_put(y, "dim", t.intv([nr, nc]))
+
+def at_array(x, dims):
+    vals = t.vec(x)
+    need = at_prod(dims)
+    out = []
+    i = 0
+    while i < need:
+        if len(vals) == 0:
+            out.append(t.na())
+        else:
+            out.append(vals[i % len(vals)])
+        i = i + 1
+    y = t.atomic(t.tag(x), out, t.att(x))
+    return t.attr_put(y, "dim", t.intv(dims))
+
+def at_t(x):
+    d = at_dim(x)
+    if d == None:
+        return x
+    dv = t.vec(d)
+    if len(dv) != 2:
+        return t.err("argument is not a matrix")
+    nr = int(dv[0])
+    nc = int(dv[1])
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < nr:
+        j = 0
+        while j < nc:
+            out.append(vals[i + j * nr])
+            j = j + 1
+        i = i + 1
+    y = t.atomic(t.tag(x), out, t.att(x))
+    return t.attr_put(y, "dim", t.intv([nc, nr]))
+
+def at_is_matrix(x):
+    d = at_dim(x)
+    if d == None:
+        return False
+    return len(t.vec(d)) == 2
+
+def at_attributes(x):
+    a = t.att(x)
+    out = []
+    nms = []
+    i = 0
+    ks = keys(a)
+    while i < len(ks):
+        nms.append(ks[i])
+        out.append(a[ks[i]])
+        i = i + 1
+    res = t.listv(out)
+    return t.attr_put(res, "names", t.chr(nms))
+
+def at_set_attr(x, name, val):
+    if val == t.null():
+        return t.attr_drop(x, name)
+    return t.attr_put(x, name, val)
+
+def at_get_attr(x, name):
+    return t.attr_get(x, name)

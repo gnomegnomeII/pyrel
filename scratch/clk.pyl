@@ -1,0 +1,19 @@
+import time
+
+def main():
+    a = time.nanos()
+    b = time.nanos()
+    print(a)
+    print(b)
+    print(b - a)
+    t0 = time.nanos()
+    s = 0
+    i = 0
+    while i < 1000000:
+        s = s + i
+        i = i + 1
+    d = time.nanos() - t0
+    print(d)
+    print(d / 1000)
+
+main()

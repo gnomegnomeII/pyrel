@@ -1,5 +1,5 @@
-#ifndef K_EMIT_H
-#define K_EMIT_H
+#ifndef PYREL_EMIT_H
+#define PYREL_EMIT_H
 
 #include "util.h"
 

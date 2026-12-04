@@ -1,5 +1,6 @@
 #include "runtime.h"
 #include "regions.h"
+#include "clockns.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -14,7 +15,12 @@ Value (*g_interp_call)(Value fn, Value *args, int n) = NULL;
 Value (*g_import_module)(const char *name) = NULL;
 Value (*g_vm_call)(Value fn, Value *args, int n) = NULL;
 
-static Map g_globals;
+static Map g_cellmap;
+static Value *g_cells;
+static unsigned char *g_celldef;
+static char **g_cellnames;
+static int g_ncells;
+static int g_capcells;
 static Map g_literals;
 static Map g_builtin_modules;
 
@@ -28,28 +34,23 @@ typedef struct {
 
 static Root *g_roots;
 static int g_nroots;
-static int g_caproots;
 
+/* The arena never frees, so a root only matters to a collector that does not
+   run. Pushing is a shared-structure write that would race with workers, and
+   the collector reads g_roots only behind the early return in rt_collect. */
 void rt_push_root(Value *frame, int count) {
-  if (g_nroots == g_caproots) {
-    g_caproots = g_caproots ? g_caproots * 2 : 64;
-    g_roots = xrealloc(g_roots, sizeof(Root) * g_caproots);
-  }
-  g_roots[g_nroots].frame = frame;
-  g_roots[g_nroots].count = count;
-  g_nroots++;
+  (void)frame;
+  (void)count;
 }
 
-void rt_pop_root(void) {
-  if (g_nroots > 0) g_nroots--;
-}
+void rt_pop_root(void) {}
 
 void rt_mark_tree(Obj *o);
 static int value_equal(Value a, Value b, int depth);
 
 void rt_fatal(const char *fmt, ...) {
   va_list ap;
-  fputs("k language: ", stderr);
+  fputs("pyrel: ", stderr);
   va_start(ap, fmt);
   vfprintf(stderr, fmt, ap);
   va_end(ap);
@@ -57,12 +58,17 @@ void rt_fatal(const char *fmt, ...) {
   exit(1);
 }
 
+/* Only the main thread owns this counter. Workers bound themselves with the
+   bytecode frame limit and the interpreter's own frame depth, so a shared
+   counter would buy nothing and cost a cacheline ping-pong per call. */
 void rt_enter_call(void) {
+  if (!pyrel_is_main_thread()) return;
   if (g_call_limit > 0 && ++g_call_depth > g_call_limit)
     rt_fatal("recursion limit exceeded (%d nested calls)", g_call_limit);
 }
 
 void rt_leave_call(void) {
+  if (!pyrel_is_main_thread()) return;
   if (g_call_depth > 0) g_call_depth--;
 }
 
@@ -107,8 +113,8 @@ void map_put(Map *m, const char *key, Value v) {
       return;
     }
   }
-  MapEntry *e = kr_alloc(sizeof(*e));
-  e->key = kr_strdup(key);
+  MapEntry *e = pyrel_alloc(sizeof(*e));
+  e->key = pyrel_strdup(key);
   e->val = v;
   e->next = m->buckets[h];
   m->buckets[h] = e;
@@ -125,14 +131,18 @@ static void map_mark(Map *m) {
 }
 
 static Obj *alloc_obj(size_t size, ObjType type) {
-  Obj *o = kr_alloc(size);
+  Obj *o = (Obj *)pyrel_alloc(size);
   o->type = type;
   o->mark = 0;
-  if (g_vm) {
-    o->next = g_vm->objects;
-    g_vm->objects = o;
-    g_vm->allocations++;
-  }
+  o->magic = PYREL_OBJ_MAGIC;
+  return o;
+}
+
+Obj *rt_check_obj(Value v, const char *ctx) {
+  if ((v & 3u) != 0u || v == 0) rt_fatal("%s: value is not an object", ctx);
+  Obj *o = (Obj *)(uintptr_t)v;
+  if (!pyrel_owns(o, sizeof(Obj))) rt_fatal("%s: pointer outside the object region", ctx);
+  if (o->magic != PYREL_OBJ_MAGIC) rt_fatal("%s: object header is corrupt", ctx);
   return o;
 }
 
@@ -187,7 +197,7 @@ void rt_collect(void) {
   return;
   if (!g_vm || g_vm->collecting) return;
   g_vm->collecting = 1;
-  map_mark(&g_globals);
+  map_mark(&g_cellmap);
   map_mark(&g_literals);
   for (int i = 0; i < g_nroots; i++) {
     for (int j = 0; j < g_roots[i].count; j++) {
@@ -239,7 +249,10 @@ void vm_init(void) {
 
 Value rt_string_make(const char *s, size_t n) {
   StringObj *o = (StringObj *)alloc_obj(sizeof(*o), OBJ_STRING);
-  o->data = xmalloc(n + 1);
+  /* Strings are immutable and never released, so the arena beats malloc: a
+     bump pointer instead of a free-list walk, and no header to carry. The
+     payload is written straight away, so the zero-fill is skipped. */
+  o->data = (char *)pyrel_alloc_raw(n + 1);
   memcpy(o->data, s, n);
   o->data[n] = 0;
   o->len = n;
@@ -247,10 +260,17 @@ Value rt_string_make(const char *s, size_t n) {
 }
 
 Value rt_string_lit(const char *s) {
+  static volatile int lock;
+  while (__atomic_test_and_set(&lock, __ATOMIC_ACQUIRE)) {}
   Value *found = map_find(&g_literals, s);
-  if (found) return *found;
+  if (found) {
+    Value v = *found;
+    __atomic_clear(&lock, __ATOMIC_RELEASE);
+    return v;
+  }
   Value v = rt_string_make(s, strlen(s));
   map_put(&g_literals, s, v);
+  __atomic_clear(&lock, __ATOMIC_RELEASE);
   return v;
 }
 
@@ -271,7 +291,7 @@ Value rt_list(Value *items, int n) {
 
 Value rt_func(const char *name, int arity, void *native, void *ast) {
   FuncObj *o = (FuncObj *)alloc_obj(sizeof(*o), OBJ_FUNC);
-  o->name = kr_strdup(name);
+  o->name = pyrel_strdup(name);
   o->arity = arity;
   o->native = native;
   o->ast = ast;
@@ -280,20 +300,20 @@ Value rt_func(const char *name, int arity, void *native, void *ast) {
 
 Value rt_builtin(const char *name, BuiltinFn fn) {
   BuiltinObj *o = (BuiltinObj *)alloc_obj(sizeof(*o), OBJ_BUILTIN);
-  o->name = kr_strdup(name);
+  o->name = pyrel_strdup(name);
   o->fn = fn;
   return (Value)(uintptr_t)o;
 }
 
 Value rt_class(const char *name) {
   ClassObj *o = (ClassObj *)alloc_obj(sizeof(*o), OBJ_CLASS);
-  o->name = kr_strdup(name);
+  o->name = pyrel_strdup(name);
   return (Value)(uintptr_t)o;
 }
 
 Value rt_module(const char *name) {
   ModuleObj *o = (ModuleObj *)alloc_obj(sizeof(*o), OBJ_MODULE);
-  o->name = kr_strdup(name);
+  o->name = pyrel_strdup(name);
   return (Value)(uintptr_t)o;
 }
 
@@ -309,7 +329,7 @@ Value rt_dict_pairs(Value *pairs, int n) {
 
 Value rt_vmfunc(const char *name, int arity, void *chunk, int nslots) {
   VMFuncObj *o = (VMFuncObj *)alloc_obj(sizeof(*o), OBJ_VMFUNC);
-  o->name = kr_strdup(name);
+  o->name = pyrel_strdup(name);
   o->arity = arity;
   o->nslots = nslots;
   o->chunk = chunk;
@@ -318,10 +338,8 @@ Value rt_vmfunc(const char *name, int arity, void *chunk, int nslots) {
 
 void rt_module_adopt_globals(Value mod) {
   ModuleObj *o = (ModuleObj *)(uintptr_t)mod;
-  int n = 0;
-  MapEntry **entries = map_entries(&g_globals, &n);
-  for (int i = 0; i < n; i++) map_put(&o->attrs, entries[i]->key, entries[i]->val);
-  free(entries);
+  for (int i = 0; i < g_ncells; i++)
+    if (g_celldef[i]) map_put(&o->attrs, g_cellnames[i], g_cells[i]);
 }
 
 Value rt_instance(ClassObj *cls) {
@@ -346,14 +364,45 @@ Value rt_range(int64_t start, int64_t stop, int64_t step) {
   return (Value)(uintptr_t)o;
 }
 
+int rt_global_cell(const char *name) {
+  Value *v = map_find(&g_cellmap, name);
+  if (v) return (int)V_INT(*v);
+  if (g_ncells == g_capcells) {
+    g_capcells = g_capcells ? g_capcells * 2 : 256;
+    g_cells = xrealloc(g_cells, sizeof(Value) * (size_t)g_capcells);
+    g_celldef = xrealloc(g_celldef, (size_t)g_capcells);
+    g_cellnames = xrealloc(g_cellnames, sizeof(char *) * (size_t)g_capcells);
+  }
+  int idx = g_ncells++;
+  g_cells[idx] = PYREL_NONE;
+  g_celldef[idx] = 0;
+  g_cellnames[idx] = xstrdup(name);
+  map_put(&g_cellmap, name, V_FROM_INT(idx));
+  return idx;
+}
+
+Value rt_gcell_get(int idx) {
+  if (idx < 0 || idx >= g_ncells || !g_celldef[idx])
+    rt_fatal("undefined name '%s'", (idx >= 0 && idx < g_ncells) ? g_cellnames[idx] : "?");
+  return g_cells[idx];
+}
+
+void rt_gcell_set(int idx, Value v) {
+  if (idx < 0 || idx >= g_ncells) rt_fatal("bad global cell %d", idx);
+  if (!pyrel_is_main_thread())
+    rt_fatal("cannot assign to global '%s' from a worker thread", g_cellnames[idx]);
+  g_cells[idx] = v;
+  g_celldef[idx] = 1;
+}
+
 Value rt_global_get(const char *name) {
-  Value *v = map_find(&g_globals, name);
-  if (!v) rt_fatal("undefined name '%s'", name);
-  return *v;
+  int idx = rt_global_cell(name);
+  if (!g_celldef[idx]) rt_fatal("undefined name '%s'", name);
+  return g_cells[idx];
 }
 
 void rt_global_set(const char *name, Value v) {
-  map_put(&g_globals, name, v);
+  rt_gcell_set(rt_global_cell(name), v);
 }
 
 static double as_double(Value v) {
@@ -369,12 +418,18 @@ static int numeric(Value v) {
   return V_IS_INT(v) || (V_IS_OBJ(v) && ((Obj *)(uintptr_t)v)->type == OBJ_FLOAT);
 }
 
+/* Overflow leaves the integer domain instead of wrapping. A number that
+   cannot be represented in 61 bits is still a correct number as a float. */
 Value rt_add(Value a, Value b) {
-  if (V_IS_INT(a) && V_IS_INT(b)) return V_FROM_INT(V_INT(a) + V_INT(b));
+  if (V_IS_INT(a) && V_IS_INT(b)) {
+    int64_t r;
+    if (!pyrel_add_ovf(V_INT(a), V_INT(b), &r) && pyrel_int_fits(r)) return V_FROM_INT(r);
+    return rt_float((double)V_INT(a) + (double)V_INT(b));
+  }
   if (numeric(a) && numeric(b)) return rt_float(as_double(a) + as_double(b));
   if (V_IS_OBJ(a) && V_IS_OBJ(b)) {
-    Obj *x = (Obj *)(uintptr_t)a;
-    Obj *y = (Obj *)(uintptr_t)b;
+    Obj *x = rt_check_obj(a, "'+'");
+    Obj *y = rt_check_obj(b, "'+'");
     if (x->type == OBJ_STRING && y->type == OBJ_STRING) {
       StringObj *p = (StringObj *)x;
       StringObj *q = (StringObj *)y;
@@ -383,43 +438,60 @@ Value rt_add(Value a, Value b) {
     if (x->type == OBJ_LIST && y->type == OBJ_LIST) {
       ListObj *p = (ListObj *)x;
       ListObj *q = (ListObj *)y;
-      Value *items = xmalloc((p->len + q->len) * sizeof(Value));
+      size_t total = 0;
+      if (pyrel_size_ovf(p->len + q->len, sizeof(Value), 0, &total) ||
+          p->len + q->len > 0x7FFFFFFF)
+        rt_fatal("list concatenation is too large");
+      Value *items = xmalloc(total);
       memcpy(items, p->items, p->len * sizeof(Value));
       memcpy(items + p->len, q->items, q->len * sizeof(Value));
       return rt_list(items, (int)(p->len + q->len));
     }
   }
   rt_fatal("unsupported operands for '+'");
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 Value rt_sub(Value a, Value b) {
-  if (V_IS_INT(a) && V_IS_INT(b)) return V_FROM_INT(V_INT(a) - V_INT(b));
+  if (V_IS_INT(a) && V_IS_INT(b)) {
+    int64_t r;
+    if (!pyrel_sub_ovf(V_INT(a), V_INT(b), &r) && pyrel_int_fits(r)) return V_FROM_INT(r);
+    return rt_float((double)V_INT(a) - (double)V_INT(b));
+  }
   if (numeric(a) && numeric(b)) return rt_float(as_double(a) - as_double(b));
   rt_fatal("unsupported operands for '-'");
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 Value rt_mul(Value a, Value b) {
-  if (V_IS_INT(a) && V_IS_INT(b)) return V_FROM_INT(V_INT(a) * V_INT(b));
+  if (V_IS_INT(a) && V_IS_INT(b)) {
+    int64_t r;
+    if (!pyrel_mul_ovf(V_INT(a), V_INT(b), &r) && pyrel_int_fits(r)) return V_FROM_INT(r);
+    return rt_float((double)V_INT(a) * (double)V_INT(b));
+  }
   if (numeric(a) && numeric(b)) return rt_float(as_double(a) * as_double(b));
   if (V_IS_OBJ(a)) {
-    Obj *x = (Obj *)(uintptr_t)a;
+    Obj *x = rt_check_obj(a, "'*'");
     if (x->type == OBJ_STRING && V_IS_INT(b)) {
       StringObj *p = (StringObj *)x;
       int64_t n = V_INT(b);
-      size_t total = p->len * (size_t)(n > 0 ? n : 0);
-      char *buf = xmalloc(total + 1);
+      size_t total = 0;
+      if (n > 0 && pyrel_size_ovf(p->len, (size_t)n, 1, &total))
+        rt_fatal("string repetition is too large");
+      if (n <= 0) total = 1;
+      char *buf = xmalloc(total);
       for (int64_t i = 0; i < n; i++) memcpy(buf + (size_t)i * p->len, p->data, p->len);
-      buf[total] = 0;
-      Value v = rt_string_make(buf, total);
+      buf[n > 0 ? p->len * (size_t)n : 0] = 0;
+      Value v = rt_string_make(buf, n > 0 ? p->len * (size_t)n : 0);
       free(buf);
       return v;
     }
     if (x->type == OBJ_LIST && V_IS_INT(b)) {
       ListObj *p = (ListObj *)x;
       int64_t n = V_INT(b);
-      size_t total = p->len * (size_t)(n > 0 ? n : 0);
+      size_t total = 0;
+      if (n > 0 && pyrel_size_ovf(p->len, (size_t)n, 0, &total))
+        rt_fatal("list repetition is too large");
       Value *items = xmalloc((total ? total : 1) * sizeof(Value));
       size_t k = 0;
       for (int64_t i = 0; i < n; i++) {
@@ -429,7 +501,7 @@ Value rt_mul(Value a, Value b) {
     }
   }
   rt_fatal("unsupported operands for '*'");
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 Value rt_div(Value a, Value b) {
@@ -454,7 +526,12 @@ Value rt_pow(Value a, Value b) {
     int64_t base = V_INT(a);
     int64_t exp = V_INT(b);
     int64_t result = 1;
-    for (int64_t i = 0; i < exp; i++) result *= base;
+    for (int64_t i = 0; i < exp; i++) {
+      int64_t next;
+      if (pyrel_mul_ovf(result, base, &next) || !pyrel_int_fits(next))
+        return rt_float(pow(as_double(a), as_double(b)));
+      result = next;
+    }
     return V_FROM_INT(result);
   }
   return rt_float(pow(as_double(a), as_double(b)));
@@ -472,7 +549,9 @@ Value rt_floordiv(Value a, Value b) {
   }
   double d = as_double(b);
   if (d == 0.0) rt_fatal("division by zero");
-  return V_FROM_INT((int64_t)floor(as_double(a) / d));
+  double q = floor(as_double(a) / d);
+  if (!(q >= -9.2e18 && q <= 9.2e18)) rt_fatal("floordiv result out of range");
+  return V_FROM_INT((int64_t)q);
 }
 
 static int64_t as_int_strict(Value v, const char *op) {
@@ -525,15 +604,17 @@ static int string_contains(const char *hay, size_t hn, const char *needle, size_
   return 0;
 }
 
+static const char *dict_key(Value idx, char *buf, size_t cap, char **owned);
+
 Value rt_contains(Value item, Value container) {
   if (!V_IS_OBJ(container)) rt_fatal("right operand of 'in' is not a container");
-  Obj *o = (Obj *)(uintptr_t)container;
+  Obj *o = rt_check_obj(container, "'in'");
   if (o->type == OBJ_LIST) {
     ListObj *l = (ListObj *)o;
     for (size_t i = 0; i < l->len; i++) {
-      if (value_equal(item, l->items[i], 0)) return K_TRUE;
+      if (value_equal(item, l->items[i], 0)) return PYREL_TRUE;
     }
-    return K_FALSE;
+    return PYREL_FALSE;
   }
   if (o->type == OBJ_STRING) {
     if (!V_IS_OBJ(item) || ((Obj *)(uintptr_t)item)->type != OBJ_STRING) {
@@ -541,28 +622,30 @@ Value rt_contains(Value item, Value container) {
     }
     StringObj *hay = (StringObj *)o;
     StringObj *needle = (StringObj *)(uintptr_t)item;
-    return string_contains(hay->data, hay->len, needle->data, needle->len) ? K_TRUE : K_FALSE;
+    return string_contains(hay->data, hay->len, needle->data, needle->len) ? PYREL_TRUE : PYREL_FALSE;
   }
   if (o->type == OBJ_DICT) {
-    char *key = rt_to_cstr(item);
+    char buf[32];
+    char *owned;
+    const char *key = dict_key(item, buf, sizeof(buf), &owned);
     Value *v = map_find(&((DictObj *)o)->entries, key);
-    free(key);
-    return v ? K_TRUE : K_FALSE;
+    free(owned);
+    return v ? PYREL_TRUE : PYREL_FALSE;
   }
   if (o->type == OBJ_RANGE && V_IS_INT(item)) {
     RangeObj *r = (RangeObj *)o;
     int64_t x = V_INT(item);
     if (r->step > 0) {
-      return (x >= r->start && x < r->stop && (x - r->start) % r->step == 0) ? K_TRUE : K_FALSE;
+      return (x >= r->start && x < r->stop && (x - r->start) % r->step == 0) ? PYREL_TRUE : PYREL_FALSE;
     }
-    return (x <= r->start && x > r->stop && (x - r->start) % r->step == 0) ? K_TRUE : K_FALSE;
+    return (x <= r->start && x > r->stop && (x - r->start) % r->step == 0) ? PYREL_TRUE : PYREL_FALSE;
   }
   rt_fatal("right operand of 'in' is not a container");
-  return K_FALSE;
+  return PYREL_FALSE;
 }
 
 static int64_t slice_index(Value v, size_t len, int64_t def) {
-  if (v == K_NONE) return def;
+  if (v == PYREL_NONE) return def;
   if (!V_IS_INT(v)) rt_fatal("slice indices must be integers");
   int64_t i = V_INT(v);
   if (i < 0) i += (int64_t)len;
@@ -572,8 +655,7 @@ static int64_t slice_index(Value v, size_t len, int64_t def) {
 }
 
 Value rt_slice(Value base, Value start, Value end) {
-  if (!V_IS_OBJ(base)) rt_fatal("object is not sliceable");
-  Obj *o = (Obj *)(uintptr_t)base;
+  Obj *o = rt_check_obj(base, "slice");
   if (o->type == OBJ_LIST) {
     ListObj *l = (ListObj *)o;
     int64_t a = slice_index(start, l->len, 0);
@@ -593,7 +675,7 @@ Value rt_slice(Value base, Value start, Value end) {
     return rt_string_make(s->data + a, n);
   }
   rt_fatal("object is not sliceable");
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static int value_equal(Value a, Value b, int depth) {
@@ -644,24 +726,28 @@ static int value_compare(Value a, Value b) {
   return 0;
 }
 
-Value rt_eq(Value a, Value b) { return value_equal(a, b, 0) ? K_TRUE : K_FALSE; }
-Value rt_ne(Value a, Value b) { return value_equal(a, b, 0) ? K_FALSE : K_TRUE; }
-Value rt_lt(Value a, Value b) { return value_compare(a, b) < 0 ? K_TRUE : K_FALSE; }
-Value rt_le(Value a, Value b) { return value_compare(a, b) <= 0 ? K_TRUE : K_FALSE; }
-Value rt_gt(Value a, Value b) { return value_compare(a, b) > 0 ? K_TRUE : K_FALSE; }
-Value rt_ge(Value a, Value b) { return value_compare(a, b) >= 0 ? K_TRUE : K_FALSE; }
+Value rt_eq(Value a, Value b) { return value_equal(a, b, 0) ? PYREL_TRUE : PYREL_FALSE; }
+Value rt_ne(Value a, Value b) { return value_equal(a, b, 0) ? PYREL_FALSE : PYREL_TRUE; }
+Value rt_lt(Value a, Value b) { return value_compare(a, b) < 0 ? PYREL_TRUE : PYREL_FALSE; }
+Value rt_le(Value a, Value b) { return value_compare(a, b) <= 0 ? PYREL_TRUE : PYREL_FALSE; }
+Value rt_gt(Value a, Value b) { return value_compare(a, b) > 0 ? PYREL_TRUE : PYREL_FALSE; }
+Value rt_ge(Value a, Value b) { return value_compare(a, b) >= 0 ? PYREL_TRUE : PYREL_FALSE; }
 
 Value rt_neg(Value a) {
-  if (V_IS_INT(a)) return V_FROM_INT(-V_INT(a));
+  if (V_IS_INT(a)) {
+    int64_t x = V_INT(a);
+    if (pyrel_int_fits(-x)) return V_FROM_INT(-x);
+    return rt_float(-(double)x);
+  }
   if (numeric(a)) return rt_float(-as_double(a));
   rt_fatal("unsupported operand for unary '-'");
-  return K_NONE;
+  return PYREL_NONE;
 }
 
-Value rt_not(Value a) { return rt_truthy(a) ? K_FALSE : K_TRUE; }
+Value rt_not(Value a) { return rt_truthy(a) ? PYREL_FALSE : PYREL_TRUE; }
 
 int rt_truthy(Value v) {
-  if (v == K_FALSE || v == K_NONE) return 0;
+  if (v == PYREL_FALSE || v == PYREL_NONE) return 0;
   if (V_IS_INT(v)) return V_INT(v) != 0;
   if (V_IS_OBJ(v)) {
     Obj *o = (Obj *)(uintptr_t)v;
@@ -682,11 +768,11 @@ static void write_short_float(Str *s, double d) {
   str_puts(s, buf);
 }
 
-void rt_write_value(Str *s, Value v, int repr) {  if (v == K_NONE) {
+void rt_write_value(Str *s, Value v, int repr) {  if (v == PYREL_NONE) {
     str_puts(s, "None");
-  } else if (v == K_TRUE) {
+  } else if (v == PYREL_TRUE) {
     str_puts(s, "True");
-  } else if (v == K_FALSE) {
+  } else if (v == PYREL_FALSE) {
     str_puts(s, "False");
   } else if (V_IS_INT(v)) {
     str_printf(s, "%lld", (long long)V_INT(v));
@@ -786,9 +872,27 @@ char *rt_to_cstr(Value v) {
   return str_take(&s);
 }
 
+/* Subscripting a dict is the single hottest runtime operation in the tree —
+   globals, modules and every interpreted object go through it. The generic
+   writer path builds a Str, formats into it, then frees it, which costs more
+   than the hash probe by an order of magnitude. String and int keys cover
+   essentially all callers, and string payloads are always NUL-terminated, so
+   they can be handed to map_find as-is. */
+static const char *dict_key(Value idx, char *buf, size_t cap, char **owned) {
+  *owned = NULL;
+  if (V_IS_OBJ(idx)) {
+    Obj *o = (Obj *)(uintptr_t)idx;
+    if (o->type == OBJ_STRING) return ((StringObj *)o)->data;
+  } else if (V_IS_INT(idx)) {
+    snprintf(buf, cap, "%lld", (long long)V_INT(idx));
+    return buf;
+  }
+  *owned = rt_to_cstr(idx);
+  return *owned;
+}
+
 Value rt_index(Value obj, Value idx) {
-  if (!V_IS_OBJ(obj)) rt_fatal("object is not subscriptable");
-  Obj *o = (Obj *)(uintptr_t)obj;
+  Obj *o = rt_check_obj(obj, "index");
   if (o->type == OBJ_BUFFER) {
     if (!V_IS_INT(idx)) rt_fatal("index must be an integer");
     int64_t bi = V_INT(idx);
@@ -796,9 +900,11 @@ Value rt_index(Value obj, Value idx) {
     return V_FROM_INT(((BufferObj *)o)->data[bi]);
   }
   if (o->type == OBJ_DICT) {
-    char *key = rt_to_cstr(idx);
+    char buf[32];
+    char *owned;
+    const char *key = dict_key(idx, buf, sizeof(buf), &owned);
     Value *v = map_find(&((DictObj *)o)->entries, key);
-    free(key);
+    free(owned);
     if (!v) rt_fatal("dictionary key not found");
     return *v;
   }
@@ -817,15 +923,17 @@ Value rt_index(Value obj, Value idx) {
     return rt_string_make(l->data + i, 1);
   }
   rt_fatal("object is not subscriptable");
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 void rt_setitem(Value obj, Value idx, Value v) {
-  if (!V_IS_OBJ(obj)) rt_fatal("object does not support indexed assignment");
-  if (((Obj *)(uintptr_t)obj)->type == OBJ_DICT) {
-    char *key = rt_to_cstr(idx);
+  Obj *h = rt_check_obj(obj, "indexed assignment");
+  if (h->type == OBJ_DICT) {
+    char buf[32];
+    char *owned;
+    const char *key = dict_key(idx, buf, sizeof(buf), &owned);
     map_put(&((DictObj *)(uintptr_t)obj)->entries, key, v);
-    free(key);
+    free(owned);
     return;
   }
   if (((Obj *)(uintptr_t)obj)->type == OBJ_BUFFER) {
@@ -855,30 +963,34 @@ Value rt_iter(Value v) {
 }
 
 Value rt_iter_next(Value it) {
-  if (!V_IS_OBJ(it) || ((Obj *)(uintptr_t)it)->type != OBJ_ITER) rt_fatal("invalid iterator");
-  IterObj *o = (IterObj *)(uintptr_t)it;
+  Obj *h = rt_check_obj(it, "iterator");
+  if (h->type != OBJ_ITER) rt_fatal("invalid iterator");
+  IterObj *o = (IterObj *)h;
   if (!V_IS_OBJ(o->src)) rt_fatal("object is not iterable");
-  Obj *src = (Obj *)(uintptr_t)o->src;
+  Obj *src = rt_check_obj(o->src, "iterator source");
   if (src->type == OBJ_LIST) {
     ListObj *l = (ListObj *)src;
-    if ((size_t)o->idx >= l->len) return K_NONE;
+    if ((size_t)o->idx >= l->len) return PYREL_NONE;
     return l->items[o->idx++];
   }
   if (src->type == OBJ_STRING) {
     StringObj *l = (StringObj *)src;
-    if ((size_t)o->idx >= l->len) return K_NONE;
+    if ((size_t)o->idx >= l->len) return PYREL_NONE;
     return rt_string_make(l->data + o->idx++, 1);
   }
   if (src->type == OBJ_RANGE) {
     RangeObj *r = (RangeObj *)src;
-    int64_t v = r->start + o->idx * r->step;
+    int64_t step = 0;
+    int64_t v = 0;
+    if (pyrel_mul_ovf(o->idx, r->step, &step) || pyrel_add_ovf(r->start, step, &v))
+      return PYREL_NONE;
     int within = r->step > 0 ? v < r->stop : v > r->stop;
-    if (!within) return K_NONE;
+    if (!within) return PYREL_NONE;
     o->idx++;
     return V_FROM_INT(v);
   }
   rt_fatal("object is not iterable");
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static Value bi_print(int argc, Value *args) {
@@ -889,11 +1001,11 @@ static Value bi_print(int argc, Value *args) {
     free(s);
   }
   putchar('\n');
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static Value bi_input(int argc, Value *args) {
-  if (argc && args[0] != K_NONE) {
+  if (argc && args[0] != PYREL_NONE) {
     char *s = rt_to_cstr(args[0]);
     fputs(s, stdout);
     free(s);
@@ -922,7 +1034,7 @@ static Value bi_len(int argc, Value *args) {
     return V_FROM_INT(n > 0 ? n : 0);
   }
   rt_fatal("object has no len()");
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static Value bi_range(int argc, Value *args) {
@@ -978,9 +1090,9 @@ static Value bi_float(int argc, Value *args) {
 static Value bi_type(int argc, Value *args) {
   if (argc != 1) rt_fatal("type() takes exactly one argument");
   const char *name = "object";
-  if (args[0] == K_NONE) name = "NoneType";
+  if (args[0] == PYREL_NONE) name = "NoneType";
   else if (V_IS_INT(args[0])) name = "int";
-  else if (args[0] == K_TRUE || args[0] == K_FALSE) name = "bool";
+  else if (args[0] == PYREL_TRUE || args[0] == PYREL_FALSE) name = "bool";
   else if (V_IS_OBJ(args[0])) {
     switch (((Obj *)(uintptr_t)args[0])->type) {
       case OBJ_STRING: name = "str"; break;
@@ -1055,7 +1167,7 @@ static Value bi_append(int argc, Value *args) {
     l->items = xrealloc(l->items, l->cap * sizeof(Value));
   }
   l->items[l->len++] = args[1];
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static Value bi_pop(int argc, Value *args) {
@@ -1075,7 +1187,7 @@ static Value bi_clear(int argc, Value *args) {
   }
   ListObj *l = (ListObj *)(uintptr_t)args[0];
   l->len = 0;
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static Value bi_reverse(int argc, Value *args) {
@@ -1089,7 +1201,7 @@ static Value bi_reverse(int argc, Value *args) {
     l->items[i] = l->items[l->len - 1 - i];
     l->items[l->len - 1 - i] = t;
   }
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static Value bi_upper(int argc, Value *args) {
@@ -1172,10 +1284,16 @@ static Value time_ticks(int argc, Value *args) {
   return V_FROM_INT((int64_t)clock());
 }
 
+static Value time_nanos(int argc, Value *args) {
+  (void)argc;
+  (void)args;
+  return V_FROM_INT(pyrel_now_ns());
+}
+
 static Value sys_exit(int argc, Value *args) {
   int code = argc && V_IS_INT(args[0]) ? (int)V_INT(args[0]) : 0;
   exit(code);
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 void rt_install_modules(void) {
@@ -1192,7 +1310,7 @@ void rt_install_modules(void) {
 
   Value sys = rt_module("sys");
   a = &((ModuleObj *)(uintptr_t)sys)->attrs;
-  map_put(a, "version", rt_string_lit("k language 1.0"));
+  map_put(a, "version", rt_string_lit("pyrel 1.0"));
   map_put(a, "platform", rt_string_lit("windows"));
   map_put(a, "exit", rt_builtin("exit", sys_exit));
   map_put(&g_builtin_modules, "sys", sys);
@@ -1201,11 +1319,15 @@ void rt_install_modules(void) {
   a = &((ModuleObj *)(uintptr_t)timing)->attrs;
   map_put(a, "now", rt_builtin("now", time_now));
   map_put(a, "ticks", rt_builtin("ticks", time_ticks));
+  map_put(a, "nanos", rt_builtin("nanos", time_nanos));
   map_put(&g_builtin_modules, "time", timing);
 }
 
-void rt_import_star(Value mod) {
-  if (!V_IS_OBJ(mod) || ((Obj *)(uintptr_t)mod)->type != OBJ_MODULE) {
+void rt_register_module(const char *name, Value mod) {
+  map_put(&g_builtin_modules, name, mod);
+}
+
+void rt_import_star(Value mod) {  if (!V_IS_OBJ(mod) || ((Obj *)(uintptr_t)mod)->type != OBJ_MODULE) {
     rt_fatal("'import *' expects a module");
   }
   int n = 0;
@@ -1228,6 +1350,13 @@ static Value bi_import(int argc, Value *args) {
   return v;
 }
 
+static Value bi_import_star(int argc, Value *args) {
+  if (argc != 1) rt_fatal("from ... import * expects a module name");
+  Value mod = bi_import(argc, args);
+  rt_import_star(mod);
+  return PYREL_NONE;
+}
+
 static Value bi_assert(int argc, Value *args) {
   if (argc < 1 || argc > 2) rt_fatal("assert() takes 1 or 2 arguments");
   if (!rt_truthy(args[0])) {
@@ -1237,7 +1366,7 @@ static Value bi_assert(int argc, Value *args) {
     }
     rt_fatal("assertion failed");
   }
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static Value bi_map(int argc, Value *args) {
@@ -1277,7 +1406,7 @@ static Value bi_reduce(int argc, Value *args) {
   }
   ListObj *src = (ListObj *)(uintptr_t)args[1];
   size_t i = 0;
-  Value acc = argc == 3 ? args[2] : K_NONE;
+  Value acc = argc == 3 ? args[2] : PYREL_NONE;
   if (argc == 2) {
     if (!src->len) rt_fatal("reduce() of empty list");
     acc = src->items[0];
@@ -1328,24 +1457,102 @@ static Value bi_zip(int argc, Value *args) {
   return r;
 }
 
-static Value bi_sorted(int argc, Value *args) {
-  if (argc != 1) rt_fatal("sorted() takes one argument");
-  if (!V_IS_OBJ(args[0]) || ((Obj *)(uintptr_t)args[0])->type != OBJ_LIST) {
-    rt_fatal("sorted() expects a list");
-  }
-  ListObj *src = (ListObj *)(uintptr_t)args[0];
-  Value *items = xmalloc((src->len ? src->len : 1) * sizeof(Value));
-  memcpy(items, src->items, src->len * sizeof(Value));
-  for (size_t i = 1; i < src->len; i++) {
-    Value v = items[i];
+/* Stable merge sort: equal keys keep their input order, which is what R's
+   sort and order promise. Insertion sort was O(n^2) and a 200k-element list
+   took seconds; this is O(n log n) with a 16-element insertion cutoff. */
+static void sort_insertion(Value *a, size_t n) {
+  for (size_t i = 1; i < n; i++) {
+    Value v = a[i];
     size_t j = i;
-    while (j > 0 && value_compare(items[j - 1], v) > 0) {
-      items[j] = items[j - 1];
+    while (j > 0 && value_compare(a[j - 1], v) > 0) {
+      a[j] = a[j - 1];
       j--;
     }
-    items[j] = v;
+    a[j] = v;
   }
-  Value r = rt_list(items, (int)src->len);
+}
+
+static void sort_merge(Value *a, Value *tmp, size_t n) {
+  if (n <= 16) {
+    sort_insertion(a, n);
+    return;
+  }
+  size_t mid = n / 2;
+  sort_merge(a, tmp, mid);
+  sort_merge(a + mid, tmp, n - mid);
+  size_t i = 0, j = mid, k = 0;
+  while (i < mid && j < n) {
+    if (value_compare(a[j], a[i]) < 0) tmp[k++] = a[j++];
+    else tmp[k++] = a[i++];
+  }
+  while (i < mid) tmp[k++] = a[i++];
+  while (j < n) tmp[k++] = a[j++];
+  memcpy(a, tmp, n * sizeof(Value));
+}
+
+/* Sorting a list of tagged ints is the common case by a wide margin, and the
+   generic path pays a function call plus a type dispatch per comparison.
+   Detecting an all-int list up front lets the comparisons run on raw int64s. */
+static void sort_ints(int64_t *a, int64_t *tmp, size_t n) {
+  if (n <= 16) {
+    for (size_t i = 1; i < n; i++) {
+      int64_t v = a[i];
+      size_t j = i;
+      while (j > 0 && a[j - 1] > v) {
+        a[j] = a[j - 1];
+        j--;
+      }
+      a[j] = v;
+    }
+    return;
+  }
+  size_t mid = n / 2;
+  sort_ints(a, tmp, mid);
+  sort_ints(a + mid, tmp, n - mid);
+  size_t i = 0, j = mid, k = 0;
+  while (i < mid && j < n) {
+    if (a[j] < a[i]) tmp[k++] = a[j++];
+    else tmp[k++] = a[i++];
+  }
+  while (i < mid) tmp[k++] = a[i++];
+  while (j < n) tmp[k++] = a[j++];
+  memcpy(a, tmp, n * sizeof(int64_t));
+}
+
+static int all_ints(ListObj *l) {
+  for (size_t i = 0; i < l->len; i++) {
+    if (!V_IS_INT(l->items[i])) return 0;
+  }
+  return 1;
+}
+
+static Value bi_sorted(int argc, Value *args) {
+  if (argc != 1) rt_fatal("sorted() takes one argument");
+  Obj *h = rt_check_obj(args[0], "sorted()");
+  if (h->type != OBJ_LIST) rt_fatal("sorted() expects a list");
+  ListObj *src = (ListObj *)h;
+  size_t n = src->len;
+  if (n > 1 && all_ints(src)) {
+    int64_t *vals = xmalloc(n * sizeof(int64_t));
+    int64_t *tmp = xmalloc(n * sizeof(int64_t));
+    for (size_t i = 0; i < n; i++) vals[i] = V_INT(src->items[i]);
+    sort_ints(vals, tmp, n);
+    Value *items = xmalloc(n * sizeof(Value));
+    for (size_t i = 0; i < n; i++) items[i] = V_FROM_INT(vals[i]);
+    free(vals);
+    free(tmp);
+    Value r = rt_list(items, (int)n);
+    free(items);
+    return r;
+  }
+  Value *items = xmalloc((n ? n : 1) * sizeof(Value));
+  memcpy(items, src->items, n * sizeof(Value));
+  if (n > 1) {
+    Value *tmp = xmalloc(n * sizeof(Value));
+    sort_merge(items, tmp, n);
+    free(tmp);
+  }
+  Value r = rt_list(items, (int)n);
   free(items);
   return r;
 }
@@ -1446,13 +1653,13 @@ static Value bi_list_orderby(int argc, Value *args) {
 static Value bi_list_first(int argc, Value *args) {
   (void)argc;
   ListObj *l = (ListObj *)(uintptr_t)args[0];
-  return l->len ? l->items[0] : K_NONE;
+  return l->len ? l->items[0] : PYREL_NONE;
 }
 
 static Value bi_list_last(int argc, Value *args) {
   (void)argc;
   ListObj *l = (ListObj *)(uintptr_t)args[0];
-  return l->len ? l->items[l->len - 1] : K_NONE;
+  return l->len ? l->items[l->len - 1] : PYREL_NONE;
 }
 
 static Value bi_list_count(int argc, Value *args) {
@@ -1463,33 +1670,33 @@ static Value bi_list_count(int argc, Value *args) {
 static Value bi_list_any(int argc, Value *args) {
   ListObj *l = (ListObj *)(uintptr_t)args[0];
   if (argc == 1) {
-    for (size_t i = 0; i < l->len; i++) if (rt_truthy(l->items[i])) return K_TRUE;
-    return K_FALSE;
+    for (size_t i = 0; i < l->len; i++) if (rt_truthy(l->items[i])) return PYREL_TRUE;
+    return PYREL_FALSE;
   }
   if (argc == 2) {
     for (size_t i = 0; i < l->len; i++) {
-      if (rt_truthy(rt_call(args[1], &l->items[i], 1))) return K_TRUE;
+      if (rt_truthy(rt_call(args[1], &l->items[i], 1))) return PYREL_TRUE;
     }
-    return K_FALSE;
+    return PYREL_FALSE;
   }
   rt_fatal("any() takes an optional predicate");
-  return K_FALSE;
+  return PYREL_FALSE;
 }
 
 static Value bi_list_all(int argc, Value *args) {
   ListObj *l = (ListObj *)(uintptr_t)args[0];
   if (argc == 1) {
-    for (size_t i = 0; i < l->len; i++) if (!rt_truthy(l->items[i])) return K_FALSE;
-    return K_TRUE;
+    for (size_t i = 0; i < l->len; i++) if (!rt_truthy(l->items[i])) return PYREL_FALSE;
+    return PYREL_TRUE;
   }
   if (argc == 2) {
     for (size_t i = 0; i < l->len; i++) {
-      if (!rt_truthy(rt_call(args[1], &l->items[i], 1))) return K_FALSE;
+      if (!rt_truthy(rt_call(args[1], &l->items[i], 1))) return PYREL_FALSE;
     }
-    return K_TRUE;
+    return PYREL_TRUE;
   }
   rt_fatal("all() takes an optional predicate");
-  return K_FALSE;
+  return PYREL_FALSE;
 }
 
 static Value bi_format(int argc, Value *args) {
@@ -1533,7 +1740,7 @@ static Value bi_rand(int argc, Value *args) {
 static Value bi_seed(int argc, Value *args) {
   if (argc != 1 || !V_IS_INT(args[0])) rt_fatal("seed() takes an integer");
   srand((unsigned)V_INT(args[0]));
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static Value bi_exp(int argc, Value *args) {
@@ -1593,7 +1800,7 @@ static Value bi_get(int argc, Value *args) {
   Value *v = map_find(&d->entries, key);
   free(key);
   if (v) return *v;
-  return argc == 3 ? args[2] : K_NONE;
+  return argc == 3 ? args[2] : PYREL_NONE;
 }
 
 static Value bi_delete(int argc, Value *args) {
@@ -1616,10 +1823,10 @@ static Value bi_delete(int argc, Value *args) {
     link = &(*link)->next;
   }
   free(key);
-  return K_NONE;
+  return PYREL_NONE;
 }
 
-void K_set_args(int argc, char **argv) {
+void PYREL_set_args(int argc, char **argv) {
   Value *items = xcalloc((size_t)(argc > 0 ? argc : 1), sizeof(Value));
   for (int i = 0; i < argc; i++) items[i] = rt_string_make(argv[i], strlen(argv[i]));
   Value list = rt_list(items, argc);
@@ -1628,9 +1835,9 @@ void K_set_args(int argc, char **argv) {
   if (sysmod) map_put(&((ModuleObj *)(uintptr_t)*sysmod)->attrs, "argv", list);
 }
 
-void K_set_cmdline(const char *cmd) {
+void PYREL_set_cmdline(const char *cmd) {
   if (!cmd) {
-    K_set_args(0, NULL);
+    PYREL_set_args(0, NULL);
     return;
   }
   size_t len = strlen(cmd);
@@ -1680,7 +1887,7 @@ void K_set_cmdline(const char *cmd) {
     argv[argc++] = out;
   }
   free(buf);
-  K_set_args(argc, argv);
+  PYREL_set_args(argc, argv);
   for (int i = 0; i < argc; i++) free(argv[i]);
   free(argv);
 }
@@ -1716,7 +1923,7 @@ static Value bi_write_file(int argc, Value *args) {
   fclose(f);
   free(path);
   free(text);
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static Value bi_append_file(int argc, Value *args) {
@@ -1729,7 +1936,7 @@ static Value bi_append_file(int argc, Value *args) {
   fclose(f);
   free(path);
   free(text);
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static Value bi_file_exists(int argc, Value *args) {
@@ -1738,7 +1945,7 @@ static Value bi_file_exists(int argc, Value *args) {
   FILE *f = fopen(path, "rb");
   if (f) fclose(f);
   free(path);
-  return f ? K_TRUE : K_FALSE;
+  return f ? PYREL_TRUE : PYREL_FALSE;
 }
 
 static Value bi_buffer(int argc, Value *args) {
@@ -1817,11 +2024,12 @@ void rt_install_builtins(void) {
   rt_global_set("map", rt_builtin("map", bi_map));
   rt_global_set("filter", rt_builtin("filter", bi_filter));
   rt_global_set("reduce", rt_builtin("reduce", bi_reduce));
-  rt_global_set("True", K_TRUE);
-  rt_global_set("False", K_FALSE);
-  rt_global_set("None", K_NONE);
+  rt_global_set("True", PYREL_TRUE);
+  rt_global_set("False", PYREL_FALSE);
+  rt_global_set("None", PYREL_NONE);
   (void)bi_import;
   rt_global_set("__import__", rt_builtin("__import__", bi_import));
+  rt_global_set("__import_star__", rt_builtin("__import_star__", bi_import_star));
 }
 
 typedef struct {
@@ -1913,7 +2121,7 @@ void rt_memo_put(int64_t fn, int nargs, int64_t *args, int64_t value) {
 
 Value rt_call(Value fn, Value *args, int n) {
   if (V_IS_OBJ(fn)) {
-    Obj *o = (Obj *)(uintptr_t)fn;
+    Obj *o = rt_check_obj(fn, "call");
     if (o->type == OBJ_VMFUNC && g_vm_call) return g_vm_call(fn, args, n);
     if (o->type == OBJ_BUILTIN) return ((BuiltinObj *)o)->fn(n, args);
     if (o->type == OBJ_FUNC) {
@@ -1923,7 +2131,7 @@ Value rt_call(Value fn, Value *args, int n) {
         if (n < f->arity) {
           passed = xcalloc((size_t)f->arity, sizeof(Value));
           for (int i = 0; i < n; i++) passed[i] = args[i];
-          for (int i = n; i < f->arity; i++) passed[i] = K_NONE;
+          for (int i = n; i < f->arity; i++) passed[i] = PYREL_NONE;
         }
         rt_enter_call();
         Value r = ((Value (*)(Value *))f->native)(passed);
@@ -1952,12 +2160,11 @@ Value rt_call(Value fn, Value *args, int n) {
     }
   }
   rt_fatal("object is not callable");
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 Value rt_getattr(Value obj, const char *name) {
-  if (!V_IS_OBJ(obj)) rt_fatal("object has no attribute '%s'", name);
-  Obj *o = (Obj *)(uintptr_t)obj;
+  Obj *o = rt_check_obj(obj, "attribute");
   if (o->type == OBJ_INSTANCE) {
     InstanceObj *in = (InstanceObj *)o;
     Value *v = map_find(&in->fields, name);
@@ -1978,7 +2185,11 @@ Value rt_getattr(Value obj, const char *name) {
     return *v;
   }
   if (o->type == OBJ_LIST) {
-    if (!strcmp(name, "append")) return rt_method(obj, rt_builtin("append", bi_append));
+    if (!strcmp(name, "append")) {
+      ListObj *l = (ListObj *)o;
+      if (!l->append_m) l->append_m = rt_method(obj, rt_builtin("append", bi_append));
+      return l->append_m;
+    }
     if (!strcmp(name, "pop")) return rt_method(obj, rt_builtin("pop", bi_pop));
     if (!strcmp(name, "clear")) return rt_method(obj, rt_builtin("clear", bi_clear));
     if (!strcmp(name, "reverse")) return rt_method(obj, rt_builtin("reverse", bi_reverse));
@@ -1999,12 +2210,11 @@ Value rt_getattr(Value obj, const char *name) {
     if (!strcmp(name, "split")) return rt_method(obj, rt_builtin("split", bi_split));
   }
   rt_fatal("object has no attribute '%s'", name);
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 void rt_setattr(Value obj, const char *name, Value v) {
-  if (!V_IS_OBJ(obj)) rt_fatal("object has no attribute '%s'", name);
-  Obj *o = (Obj *)(uintptr_t)obj;
+  Obj *o = rt_check_obj(obj, "attribute assignment");
   if (o->type == OBJ_INSTANCE) {
     map_put(&((InstanceObj *)o)->fields, name, v);
     return;

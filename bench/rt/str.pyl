@@ -1,0 +1,23 @@
+import time
+
+def main():
+    n = 10000
+    best = 0
+    last = 0
+    rep = 0
+    while rep < 5:
+        t0 = time.nanos()
+        s = ""
+        i = 0
+        while i < n:
+            s = s + "ab"
+            i = i + 1
+        d = time.nanos() - t0
+        last = len(s)
+        if rep == 0 or d < best:
+            best = d
+        rep = rep + 1
+    print("result " + str(last))
+    print("us " + str(best / 1000))
+
+main()

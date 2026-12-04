@@ -124,7 +124,7 @@ static void slot_scan_expr(Expr *e, int *uses, int *writes) {
   if (!e) return;
   switch (e->kind) {
     case EX_VAR:
-      if (e->slot >= 0 && e->slot < K_MAX_SLOTS) uses[e->slot]++;
+      if (e->slot >= 0 && e->slot < PYREL_MAX_SLOTS) uses[e->slot]++;
       break;
     case EX_BIN:
       slot_scan_expr(e->as.bin.left, uses, writes);
@@ -177,7 +177,7 @@ static void slot_scan_stmt(Stmt *x, int *uses, int *writes) {
       slot_scan_expr(x->as.expr, uses, writes);
       break;
     case S_ASSIGN:
-      if (x->as.assign.slot >= 0 && x->as.assign.slot < K_MAX_SLOTS)
+      if (x->as.assign.slot >= 0 && x->as.assign.slot < PYREL_MAX_SLOTS)
         writes[x->as.assign.slot]++;
       slot_scan_expr(x->as.assign.value, uses, writes);
       break;
@@ -195,7 +195,7 @@ static void slot_scan_stmt(Stmt *x, int *uses, int *writes) {
       slot_scan_block(x->as.loop.body, uses, writes);
       break;
     case S_FOR:
-      if (x->as.forloop.slot >= 0 && x->as.forloop.slot < K_MAX_SLOTS)
+      if (x->as.forloop.slot >= 0 && x->as.forloop.slot < PYREL_MAX_SLOTS)
         writes[x->as.forloop.slot]++;
       slot_scan_expr(x->as.forloop.iter, uses, writes);
       slot_scan_block(x->as.forloop.body, uses, writes);
@@ -286,7 +286,7 @@ static int stmt_calls_name(Stmt *x, const char *name, int argc) {
 typedef struct LoopCtx {
   IrBlockId brk;
   IrBlockId cont;
-  uint32_t slots[K_MAX_SLOTS];
+  uint32_t slots[PYREL_MAX_SLOTS];
   int nslots;
   struct LoopCtx *parent;
 } LoopCtx;
@@ -295,7 +295,7 @@ typedef struct {
   IrFunc *f;
   IrSet *set;
   int nslots;
-  IrVal cur[K_MAX_SLOTS];
+  IrVal cur[PYREL_MAX_SLOTS];
   IrBlockId b;
   int ended;
   int ok;
@@ -303,7 +303,7 @@ typedef struct {
 } Gen;
 
 static IrVal need(Gen *g, int slot) {
-  if (slot < 0 || slot >= K_MAX_SLOTS) {
+  if (slot < 0 || slot >= PYREL_MAX_SLOTS) {
     g->ok = 0;
     return ir_const(g->f, 0, 0);
   }
@@ -319,7 +319,7 @@ static void written_block(Block *b, uint8_t *set);
 static void written_stmt(Stmt *x, uint8_t *set) {
   switch (x->kind) {
     case S_ASSIGN:
-      if (x->as.assign.slot >= 0 && x->as.assign.slot < K_MAX_SLOTS)
+      if (x->as.assign.slot >= 0 && x->as.assign.slot < PYREL_MAX_SLOTS)
         set[x->as.assign.slot] = 1;
       break;
     case S_IF:
@@ -331,7 +331,7 @@ static void written_stmt(Stmt *x, uint8_t *set) {
       written_block(x->as.loop.body, set);
       break;
     case S_FOR:
-      if (x->as.forloop.slot >= 0 && x->as.forloop.slot < K_MAX_SLOTS)
+      if (x->as.forloop.slot >= 0 && x->as.forloop.slot < PYREL_MAX_SLOTS)
         set[x->as.forloop.slot] = 1;
       written_block(x->as.forloop.body, set);
       break;
@@ -461,25 +461,25 @@ static IrVal gen_expr(Gen *g, Expr *e) {
 }
 
 static void jump_slots(Gen *g, IrBlockId target, uint32_t *slots, int n) {
-  IrVal args[K_MAX_SLOTS];
+  IrVal args[PYREL_MAX_SLOTS];
   for (int i = 0; i < n; i++) args[i] = need(g, (int)slots[i]);
   ir_jmp(g->f, g->b, target, args, n);
 }
 
 static void gen_if(Gen *g, IfData *d) {
   IrFunc *f = g->f;
-  uint8_t set[K_MAX_SLOTS];
+  uint8_t set[PYREL_MAX_SLOTS];
   memset(set, 0, sizeof(set));
   written_block(d->body, set);
   for (int i = 0; i < d->nelifs; i++) written_block(d->elifs[i].body, set);
   if (d->otherwise) written_block(d->otherwise, set);
 
-  uint32_t slots[K_MAX_SLOTS];
+  uint32_t slots[PYREL_MAX_SLOTS];
   int nset = 0;
-  for (int i = 0; i < g->nslots && i < K_MAX_SLOTS; i++)
+  for (int i = 0; i < g->nslots && i < PYREL_MAX_SLOTS; i++)
     if (set[i]) slots[nset++] = (uint32_t)i;
 
-  IrVal incoming[K_MAX_SLOTS];
+  IrVal incoming[PYREL_MAX_SLOTS];
   for (int i = 0; i < nset; i++) incoming[i] = need(g, (int)slots[i]);
 
   IrBlockId join = ir_block_new(f, (uint32_t)nset);
@@ -507,7 +507,7 @@ static void gen_if(Gen *g, IfData *d) {
     if (g->ended) return;
     IrBlockId then_i = ir_block_new(f, (uint32_t)nset);
     IrBlockId next = ir_block_new(f, (uint32_t)nset);
-    IrVal now[K_MAX_SLOTS];
+    IrVal now[PYREL_MAX_SLOTS];
     for (int k = 0; k < nset; k++) now[k] = need(g, (int)slots[k]);
     ir_br(f, g->b, c, then_i, now, nset, next, now, nset);
     g->b = then_i;
@@ -534,15 +534,15 @@ static void gen_if(Gen *g, IfData *d) {
 
 static void gen_while(Gen *g, LoopData *d) {
   IrFunc *f = g->f;
-  uint8_t set[K_MAX_SLOTS];
+  uint8_t set[PYREL_MAX_SLOTS];
   memset(set, 0, sizeof(set));
   written_block(d->body, set);
-  uint32_t slots[K_MAX_SLOTS];
+  uint32_t slots[PYREL_MAX_SLOTS];
   int nset = 0;
-  for (int i = 0; i < g->nslots && i < K_MAX_SLOTS; i++)
+  for (int i = 0; i < g->nslots && i < PYREL_MAX_SLOTS; i++)
     if (set[i]) slots[nset++] = (uint32_t)i;
 
-  IrVal incoming[K_MAX_SLOTS];
+  IrVal incoming[PYREL_MAX_SLOTS];
   for (int i = 0; i < nset; i++) incoming[i] = need(g, (int)slots[i]);
 
   IrBlockId header = ir_block_new(f, (uint32_t)nset);
@@ -555,7 +555,7 @@ static void gen_while(Gen *g, LoopData *d) {
     g->cur[slots[i]] = ir_param_val(f, header, (uint32_t)i);
   IrVal cond = gen_expr(g, d->cond);
   if (g->ended) return;
-  IrVal now[K_MAX_SLOTS];
+  IrVal now[PYREL_MAX_SLOTS];
   for (int i = 0; i < nset; i++) now[i] = need(g, (int)slots[i]);
   IrBlockId bodyb = ir_block_new(f, (uint32_t)nset);
   ir_br(f, g->b, cond, bodyb, now, nset, exitb, now, nset);
@@ -589,7 +589,7 @@ static void gen_stmt(Gen *g, Stmt *x) {
       gen_expr(g, x->as.expr);
       break;
     case S_ASSIGN:
-      if (x->as.assign.slot < 0 || x->as.assign.slot >= K_MAX_SLOTS) {
+      if (x->as.assign.slot < 0 || x->as.assign.slot >= PYREL_MAX_SLOTS) {
         g->ok = 0;
         break;
       }
@@ -642,8 +642,8 @@ static void gen_block(Gen *g, Block *b) {
 
 static int computed_memo(IrEntry *e, Block *body) {
   if (e->nparams < 1 || e->nparams > 4) return 0;
-  int uses[K_MAX_SLOTS];
-  int writes[K_MAX_SLOTS];
+  int uses[PYREL_MAX_SLOTS];
+  int writes[PYREL_MAX_SLOTS];
   memset(uses, 0, sizeof(uses));
   memset(writes, 0, sizeof(writes));
   slot_scan_block(body, uses, writes);
@@ -664,13 +664,13 @@ static IrFunc *lower(IrEntry *e, Block *body, int nslots, IrSet *set) {
   g.nslots = nslots;
   g.ok = 1;
   g.b = entry;
-  for (int i = 0; i < K_MAX_SLOTS; i++) g.cur[i] = IR_NONE;
+  for (int i = 0; i < PYREL_MAX_SLOTS; i++) g.cur[i] = IR_NONE;
   for (int i = 0; i < e->nparams; i++) {
     IrVal p = ir_param_val(f, entry, (uint32_t)i);
     f->params[i] = p;
     g.cur[i] = p;
   }
-  for (int i = e->nparams; i < nslots && i < K_MAX_SLOTS; i++)
+  for (int i = e->nparams; i < nslots && i < PYREL_MAX_SLOTS; i++)
     g.cur[i] = ir_const(f, entry, 0);
   gen_block(&g, body);
   if (!g.ended) ir_ret(f, g.b, ir_const(f, g.b, 0));

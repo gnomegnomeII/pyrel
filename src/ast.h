@@ -1,5 +1,5 @@
-#ifndef K_AST_H
-#define K_AST_H
+#ifndef PYREL_AST_H
+#define PYREL_AST_H
 
 #include <stdint.h>
 #include "util.h"
@@ -59,6 +59,7 @@ struct Expr {
   int line;
   int col;
   int slot;
+  int cell;
   union {
     int64_t i;
     double f;
@@ -144,6 +145,7 @@ typedef struct {
   char *name;
   Expr *value;
   int slot;
+  int cell;
 } AssignData;
 
 typedef struct {
@@ -164,6 +166,7 @@ typedef struct {
   Expr *iter;
   Block *body;
   int slot;
+  int cell;
 } ForData;
 
 typedef struct {
@@ -194,6 +197,7 @@ struct Stmt {
   int line;
   int col;
   int slot;
+  int cell;
   union {
     Expr *expr;
     AssignData assign;

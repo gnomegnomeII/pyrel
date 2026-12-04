@@ -1,0 +1,14 @@
+def main():
+    best = 0
+    rep = 0
+    while rep < 3:
+        d = rep + 10
+        print("d=" + str(d))
+        print(rep == 0)
+        print(d < best)
+        if rep == 0 or d < best:
+            best = d
+        print("best=" + str(best))
+        rep = rep + 1
+
+main()

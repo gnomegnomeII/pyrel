@@ -1,0 +1,48 @@
+import time
+d = {"k": "num", "v": [1.5], "a": {}}
+l = ["num", [1.5], {}, 7]
+t0 = time.nanos()
+i = 0
+s = 0
+while i < 1000000:
+    if d["k"] == "num":
+        s = s + 1
+    i = i + 1
+print("dict get ns/op " + str((time.nanos() - t0) / 1000000))
+
+t0 = time.nanos()
+i = 0
+while i < 1000000:
+    if l[0] == "num":
+        s = s + 1
+    i = i + 1
+print("list get ns/op " + str((time.nanos() - t0) / 1000000))
+
+t0 = time.nanos()
+i = 0
+while i < 1000000:
+    l[3] = i
+    i = i + 1
+print("list set ns/op " + str((time.nanos() - t0) / 1000000))
+
+t0 = time.nanos()
+i = 0
+while i < 1000000:
+    if "k" in d:
+        s = s + 1
+    i = i + 1
+print("dict in ns/op " + str((time.nanos() - t0) / 1000000))
+
+t0 = time.nanos()
+i = 0
+while i < 1000000:
+    d["k"] = "num"
+    i = i + 1
+print("dict set same ns/op " + str((time.nanos() - t0) / 1000000))
+
+t0 = time.nanos()
+i = 0
+while i < 1000000:
+    s = s + 1
+    i = i + 1
+print("loop only ns/op " + str((time.nanos() - t0) / 1000000))

@@ -1,0 +1,14 @@
+import time
+
+def main():
+    n = 200000
+    s = 0
+    d = []
+    i = 0
+    while i < n:
+        s = s + i
+        d.append(i)
+        i = i + 1
+    print("len " + str(len(d)))
+
+main()

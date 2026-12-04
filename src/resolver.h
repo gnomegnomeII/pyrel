@@ -1,5 +1,5 @@
-#ifndef K_RESOLVER_H
-#define K_RESOLVER_H
+#ifndef PYREL_RESOLVER_H
+#define PYREL_RESOLVER_H
 
 #include "ast.h"
 

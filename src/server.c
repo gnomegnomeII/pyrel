@@ -7,20 +7,20 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
-typedef SOCKET KSocket;
-#define K_BAD_SOCKET INVALID_SOCKET
-static void close_socket(KSocket s) { closesocket(s); }
+typedef SOCKET PyrelSocket;
+#define PYREL_BAD_SOCKET INVALID_SOCKET
+static void close_socket(PyrelSocket s) { closesocket(s); }
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
-typedef int KSocket;
-#define K_BAD_SOCKET (-1)
-static void close_socket(KSocket s) { close(s); }
+typedef int PyrelSocket;
+#define PYREL_BAD_SOCKET (-1)
+static void close_socket(PyrelSocket s) { close(s); }
 #endif
 
-static void send_all(KSocket s, const char *data, size_t n) {
+static void send_all(PyrelSocket s, const char *data, size_t n) {
   size_t sent = 0;
   while (sent < n) {
     int r = send(s, data + sent, (int)(n - sent), 0);
@@ -29,7 +29,7 @@ static void send_all(KSocket s, const char *data, size_t n) {
   }
 }
 
-static char *read_request(KSocket s) {
+static char *read_request(PyrelSocket s) {
   Str buf;
   str_init(&buf);
   char chunk[4096];
@@ -84,8 +84,8 @@ static Value bi_http_server(int argc, Value *args) {
   }
 #endif
 
-  KSocket listener = socket(AF_INET, SOCK_STREAM, 0);
-  if (listener == K_BAD_SOCKET) rt_fatal("cannot create server socket");
+  PyrelSocket listener = socket(AF_INET, SOCK_STREAM, 0);
+  if (listener == PYREL_BAD_SOCKET) rt_fatal("cannot create server socket");
   int reuse = 1;
   setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, (const char *)&reuse, sizeof(reuse));
 
@@ -104,8 +104,8 @@ static Value bi_http_server(int argc, Value *args) {
   }
 
   for (;;) {
-    KSocket client = accept(listener, NULL, NULL);
-    if (client == K_BAD_SOCKET) continue;
+    PyrelSocket client = accept(listener, NULL, NULL);
+    if (client == PYREL_BAD_SOCKET) continue;
     char *request = read_request(client);
     Value response = handle_request(handler, request);
     char *text = rt_to_cstr(response);
@@ -120,7 +120,7 @@ static Value bi_http_server(int argc, Value *args) {
     free(request);
     close_socket(client);
   }
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 void server_install(void) {

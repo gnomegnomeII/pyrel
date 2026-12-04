@@ -1,21 +1,21 @@
 {
-  "name": "k-language",
-  "displayName": "k language",
+  "name": "pyrel",
+  "displayName": "Pyrel",
   "version": "1.0.0",
-  "description": "Syntax highlighting for the k language",
+  "description": "Syntax highlighting for Pyrel",
   "engines": { "vscode": "^1.60.0" },
   "categories": ["Programming Languages"],
   "contributes": {
     "languages": [{
-      "id": "k",
-      "aliases": ["k language", "k"],
-      "extensions": [".k"],
+      "id": "pyrel",
+      "aliases": ["pyrel", "pyl"],
+      "extensions": [".pyl"],
       "configuration": "./language-configuration.json"
     }],
     "grammars": [{
-      "language": "k",
-      "scopeName": "source.k",
-      "path": "./syntaxes/k.tmLanguage.json"
+      "language": "pyrel",
+      "scopeName": "source.pyrel",
+      "path": "./syntaxes/pyrel.tmLanguage.json"
     }]
   }
 }

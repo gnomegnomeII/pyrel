@@ -1,0 +1,981 @@
+import math
+
+PI = 3.141592653589793
+EULER = 2.718281828459045
+LN2 = 0.6931471805599453
+LN10 = 2.302585092994046
+SQRT2 = 1.4142135623730951
+SQRTPI = 1.7724538509055159
+TWOPI = 6.283185307179586
+INF = float("inf")
+NINF = float("-inf")
+NAN = float("nan")
+
+def nm_abs(x):
+    return abs(x)
+
+def nm_sq(x):
+    return x * x
+
+def nm_sign(x):
+    if x > 0.0:
+        return 1.0
+    if x < 0.0:
+        return -1.0
+    return 0.0
+
+def nm_exp(x):
+    if x > 709.782712893384:
+        return INF
+    if x < -745.1332191019411:
+        return 0.0
+    return EULER ** x
+
+def nm_log(x):
+    if x != x:
+        return NAN
+    if x < 0.0:
+        return NAN
+    if x == 0.0:
+        return NINF
+    if x == INF:
+        return INF
+    k = 0
+    y = x
+    while y >= 2.0:
+        y = y / 2.0
+        k = k + 1
+    while y < 0.5:
+        y = y * 2.0
+        k = k - 1
+    t = (y - 1.0) / (y + 1.0)
+    t2 = t * t
+    term = t
+    s = t
+    n = 1
+    while n < 40:
+        term = term * t2
+        s = s + term / (2 * n + 1)
+        n = n + 1
+    return 2.0 * s + k * LN2
+
+def nm_log2(x):
+    return nm_log(x) / LN2
+
+def nm_log10(x):
+    return nm_log(x) / LN10
+
+def nm_pow(x, y):
+    if y == 0.0:
+        return 1.0
+    if x == 0.0:
+        if y > 0.0:
+            return 0.0
+        return INF
+    if x < 0.0:
+        iy = nm_round(y, 0)
+        if nm_abs(y - iy) > 1e-12:
+            return NAN
+        sgn = -1.0
+        if int(iy) % 2 == 0:
+            sgn = 1.0
+        return nm_pow(-x, y) * sgn
+    return nm_exp(y * nm_log(x))
+
+def nm_sin(x):
+    if x != x or x == INF or x == NINF:
+        return NAN
+    y = x - math.floor(x / TWOPI) * TWOPI
+    if y > PI:
+        y = y - TWOPI
+    t = y
+    s = y
+    n = 1
+    while n < 18:
+        t = -t * y * y / ((2 * n) * (2 * n + 1))
+        s = s + t
+        n = n + 1
+    return s
+
+def nm_cos(x):
+    if x != x or x == INF or x == NINF:
+        return NAN
+    y = x - math.floor(x / TWOPI) * TWOPI
+    if y > PI:
+        y = y - TWOPI
+    t = 1.0
+    s = 1.0
+    n = 1
+    while n < 18:
+        t = -t * y * y / ((2 * n - 1) * (2 * n))
+        s = s + t
+        n = n + 1
+    return s
+
+def nm_tan(x):
+    c = nm_cos(x)
+    if c == 0.0:
+        return NAN
+    return nm_sin(x) / c
+
+def nm_atan(x):
+    if x != x:
+        return NAN
+    if x == INF:
+        return PI / 2.0
+    if x == NINF:
+        return -PI / 2.0
+    s = 1.0
+    y = x
+    if y < 0.0:
+        s = -1.0
+        y = -y
+    inv = False
+    if y > 1.0:
+        inv = True
+        y = 1.0 / y
+    n = 0
+    while n < 4:
+        y = y / (1.0 + math.sqrt(1.0 + y * y))
+        n = n + 1
+    y2 = y * y
+    term = y
+    acc = y
+    n = 1
+    while n < 30:
+        term = -term * y2
+        acc = acc + term / (2 * n + 1)
+        n = n + 1
+    acc = acc * 16.0
+    if inv:
+        acc = PI / 2.0 - acc
+    return s * acc
+
+def nm_atan2(y, x):
+    if x > 0.0:
+        return nm_atan(y / x)
+    if x < 0.0:
+        if y >= 0.0:
+            return nm_atan(y / x) + PI
+        return nm_atan(y / x) - PI
+    if y > 0.0:
+        return PI / 2.0
+    if y < 0.0:
+        return -PI / 2.0
+    return 0.0
+
+def nm_asin(x):
+    if x > 1.0 or x < -1.0:
+        return NAN
+    if x == 1.0:
+        return PI / 2.0
+    if x == -1.0:
+        return -PI / 2.0
+    return nm_atan(x / math.sqrt(1.0 - x * x))
+
+def nm_acos(x):
+    if x > 1.0 or x < -1.0:
+        return NAN
+    return PI / 2.0 - nm_asin(x)
+
+def nm_sinh(x):
+    e = nm_exp(x)
+    return (e - 1.0 / e) / 2.0
+
+def nm_cosh(x):
+    e = nm_exp(x)
+    return (e + 1.0 / e) / 2.0
+
+def nm_tanh(x):
+    if x > 20.0:
+        return 1.0
+    if x < -20.0:
+        return -1.0
+    e = nm_exp(2.0 * x)
+    return (e - 1.0) / (e + 1.0)
+
+def nm_floor(x):
+    return math.floor(x)
+
+def nm_ceil(x):
+    return math.ceil(x)
+
+def nm_trunc(x):
+    if x >= 0.0:
+        return math.floor(x)
+    return math.ceil(x)
+
+def nm_round(x, digits):
+    if x != x or x == INF or x == NINF:
+        return x
+    m = 10.0 ** digits
+    y = x * m
+    if nm_abs(y) > 4.5e15:
+        return x
+    f = math.floor(y)
+    d = y - f
+    if d > 0.5:
+        f = f + 1.0
+    elif d == 0.5:
+        if int(f) % 2 != 0:
+            f = f + 1.0
+    return f / m
+
+def nm_signif(x, digits):
+    if x == 0.0 or x != x:
+        return x
+    d = digits - 1 - math.floor(nm_log10(nm_abs(x)))
+    return nm_round(x, d)
+
+LANCZOS = [0.99999999999980993, 676.5203681218851, -1259.1392167224028,
+           771.32342877765313, -176.61502916214059, 12.507343278686905,
+           -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7]
+
+def nm_lgamma(x):
+    if x != x:
+        return NAN
+    if x <= 0.0:
+        if x == math.floor(x):
+            return INF
+        return nm_log(PI / nm_abs(nm_sin(PI * x))) - nm_lgamma(1.0 - x)
+    if x < 0.5:
+        return nm_log(PI / nm_abs(nm_sin(PI * x))) - nm_lgamma(1.0 - x)
+    z = x - 1.0
+    acc = LANCZOS[0]
+    i = 1
+    while i < 9:
+        acc = acc + LANCZOS[i] / (z + i)
+        i = i + 1
+    t = z + 7.5
+    return 0.5 * nm_log(TWOPI) + (z + 0.5) * nm_log(t) - t + nm_log(acc)
+
+def nm_gamma(x):
+    if x != x:
+        return NAN
+    if x == math.floor(x):
+        if x <= 0.0:
+            return NAN
+        if x < 171.0:
+            p = 1.0
+            i = 1.0
+            while i < x:
+                p = p * i
+                i = i + 1.0
+            return p
+    if x < 0.5:
+        return PI / (nm_sin(PI * x) * nm_gamma(1.0 - x))
+    return nm_exp(nm_lgamma(x))
+
+def nm_lbeta(a, b):
+    return nm_lgamma(a) + nm_lgamma(b) - nm_lgamma(a + b)
+
+def nm_beta(a, b):
+    return nm_exp(nm_lbeta(a, b))
+
+def nm_digamma(x):
+    if x != x:
+        return NAN
+    if x <= 0.0 and x == math.floor(x):
+        return NAN
+    r = 0.0
+    while x < 7.0:
+        r = r - 1.0 / x
+        x = x + 1.0
+    f = 1.0 / (x * x)
+    return r + nm_log(x) - 0.5 / x - f * (1.0/12.0 - f * (1.0/120.0 - f * (1.0/252.0 - f * (1.0/240.0 - f * (1.0/132.0)))))
+
+def nm_trigamma(x):
+    r = 0.0
+    while x < 7.0:
+        r = r + 1.0 / (x * x)
+        x = x + 1.0
+    f = 1.0 / (x * x)
+    return r + 1.0 / x + f / 2.0 + f / x * (1.0/6.0 - f * (1.0/30.0 - f * (1.0/42.0 - f * (1.0/30.0))))
+
+def nm_factorial(x):
+    return nm_gamma(x + 1.0)
+
+def nm_choose(n, k):
+    if k < 0.0 or k > n:
+        return 0.0
+    return nm_round(nm_exp(nm_lgamma(n + 1.0) - nm_lgamma(k + 1.0) - nm_lgamma(n - k + 1.0)), 0)
+
+def nm_erf(x):
+    if x != x:
+        return NAN
+    if x < 0.0:
+        return -nm_erf(-x)
+    if x < 1.5:
+        x2 = x * x
+        term = x
+        s = x
+        n = 1
+        while n < 60:
+            term = -term * x2 / n
+            s = s + term / (2 * n + 1)
+            n = n + 1
+        return 2.0 / SQRTPI * s
+    return 1.0 - nm_erfc_cf(x)
+
+def nm_erfc_cf(x):
+    tiny = 1e-300
+    f = x
+    c = x
+    d = 0.0
+    i = 1
+    while i < 120:
+        d = x + i * 0.5 / (x + d)
+        c = x + (i * 0.5) / c
+        f = f * c / d
+        i = i + 1
+    return nm_exp(-x * x) / (SQRTPI * f)
+
+def nm_erfc(x):
+    return 1.0 - nm_erf(x)
+
+def nm_pnorm(x, mu, sd):
+    if x != x:
+        return NAN
+    z = (x - mu) / sd
+    return 0.5 * nm_erfc(-z / SQRT2)
+
+def nm_dnorm(x, mu, sd, logp):
+    z = (x - mu) / sd
+    v = -0.5 * z * z - nm_log(sd) - 0.5 * nm_log(TWOPI)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_qnorm(p, mu, sd):
+    if p != p or p < 0.0 or p > 1.0:
+        return NAN
+    if p == 0.0:
+        return NINF
+    if p == 1.0:
+        return INF
+    lo = p < 0.5
+    q = 1.0 - p
+    if lo:
+        q = p
+    t = math.sqrt(-2.0 * nm_log(q))
+    c0 = 2.515517
+    c1 = 0.802853
+    c2 = 0.010328
+    d1 = 1.432788
+    d2 = 0.189269
+    d3 = 0.001308
+    x = t - (c0 + c1 * t + c2 * t * t) / (1.0 + d1 * t + d2 * t * t + d3 * t * t * t)
+    if lo:
+        x = -x
+    i = 0
+    while i < 2:
+        e = nm_pnorm(x, 0.0, 1.0) - p
+        u = e * math.sqrt(TWOPI) * nm_exp(0.5 * x * x)
+        x = x - u / (1.0 + 0.5 * x * u)
+        i = i + 1
+    return mu + sd * x
+
+def nm_gser(a, x):
+    ap = a
+    s = 1.0 / a
+    d = s
+    n = 0
+    while n < 500:
+        ap = ap + 1.0
+        d = d * x / ap
+        s = s + d
+        if nm_abs(d) < nm_abs(s) * 1e-15:
+            n = 500
+        n = n + 1
+    return s * nm_exp(-x + a * nm_log(x) - nm_lgamma(a))
+
+def nm_gcf(a, x):
+    tiny = 1e-300
+    b = x + 1.0 - a
+    c = 1.0 / tiny
+    d = 1.0 / b
+    h = d
+    i = 1
+    while i < 500:
+        an = -i * (i - a)
+        b = b + 2.0
+        d = an * d + b
+        if nm_abs(d) < tiny:
+            d = tiny
+        c = b + an / c
+        if nm_abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        delt = d * c
+        h = h * delt
+        if nm_abs(delt - 1.0) < 1e-15:
+            i = 500
+        i = i + 1
+    return nm_exp(-x + a * nm_log(x) - nm_lgamma(a)) * h
+
+def nm_pgamma(a, x, lower):
+    if a <= 0.0 or x < 0.0:
+        return NAN
+    if x == 0.0:
+        if lower:
+            return 0.0
+        return 1.0
+    if x == INF:
+        if lower:
+            return 1.0
+        return 0.0
+    if x < a + 1.0:
+        v = nm_gser(a, x)
+    else:
+        v = 1.0 - nm_gcf(a, x)
+    if lower:
+        return v
+    return 1.0 - v
+
+def nm_pbeta(x, a, b):
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    bt = nm_exp(nm_lgamma(a + b) - nm_lgamma(a) - nm_lgamma(b) + a * nm_log(x) + b * nm_log(1.0 - x))
+    if x < (a + 1.0) / (a + b + 2.0):
+        return bt * nm_betacf(a, b, x) / a
+    return 1.0 - bt * nm_betacf(b, a, 1.0 - x) / b
+
+def nm_betacf(a, b, x):
+    tiny = 1e-300
+    qab = a + b
+    qap = a + 1.0
+    qam = a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if nm_abs(d) < tiny:
+        d = tiny
+    d = 1.0 / d
+    h = d
+    m = 1
+    while m < 500:
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if nm_abs(d) < tiny:
+            d = tiny
+        c = 1.0 + aa / c
+        if nm_abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        h = h * d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if nm_abs(d) < tiny:
+            d = tiny
+        c = 1.0 + aa / c
+        if nm_abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        delt = d * c
+        h = h * delt
+        if nm_abs(delt - 1.0) < 1e-15:
+            m = 500
+        m = m + 1
+    return h
+
+def nm_ginv(p, a, b):
+    lo = 0.0
+    hi = 1.0
+    i = 0
+    while i < 200:
+        mid = (lo + hi) / 2.0
+        if nm_pbeta(mid, a, b) < p:
+            lo = mid
+        else:
+            hi = mid
+        i = i + 1
+    return (lo + hi) / 2.0
+
+def nm_qgamma(p, a, lower):
+    if p < 0.0 or p > 1.0:
+        return NAN
+    if p == 0.0:
+        if lower:
+            return 0.0
+        return INF
+    if p == 1.0:
+        if lower:
+            return INF
+        return 0.0
+    if not lower:
+        p = 1.0 - p
+    if a < 1.0:
+        lo = 0.0
+        hi = 1.0
+        while nm_pgamma(a, hi, True) < p:
+            hi = hi * 2.0
+    else:
+        lo = 0.0
+        hi = a + 10.0 * math.sqrt(a) + 10.0
+        while nm_pgamma(a, hi, True) < p:
+            hi = hi * 2.0
+    i = 0
+    while i < 150:
+        mid = (lo + hi) / 2.0
+        if nm_pgamma(a, mid, True) < p:
+            lo = mid
+        else:
+            hi = mid
+        i = i + 1
+    return (lo + hi) / 2.0
+
+def nm_qbeta(p, a, b):
+    if p < 0.0 or p > 1.0:
+        return NAN
+    if p == 0.0:
+        return 0.0
+    if p == 1.0:
+        return 1.0
+    return nm_ginv(p, a, b)
+
+def nm_dbeta(x, a, b, logp):
+    if x < 0.0 or x > 1.0:
+        if logp:
+            return NINF
+        return 0.0
+    v = (a - 1.0) * nm_log(x) + (b - 1.0) * nm_log(1.0 - x) - nm_lbeta(a, b)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_db(x, size, prob, logp):
+    if x < 0.0 or x > size:
+        if logp:
+            return NINF
+        return 0.0
+    v = nm_lgamma(size + 1.0) - nm_lgamma(x + 1.0) - nm_lgamma(size - x + 1.0) + x * nm_log(prob) + (size - x) * nm_log(1.0 - prob)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_pb(q, size, prob):
+    if q < 0.0:
+        return 0.0
+    if q >= size:
+        return 1.0
+    return nm_pbeta(1.0 - prob, size - q, q + 1.0)
+
+def nm_qb(p, size, prob):
+    if p < 0.0 or p > 1.0:
+        return NAN
+    lo = 0.0
+    hi = size
+    i = 0
+    while i < 80:
+        mid = math.floor((lo + hi) / 2.0)
+        if nm_pb(mid, size, prob) < p:
+            lo = mid + 1.0
+        else:
+            hi = mid
+        i = i + 1
+    return lo
+
+def nm_dpois(x, lam, logp):
+    if x < 0.0:
+        if logp:
+            return NINF
+        return 0.0
+    v = -lam + x * nm_log(lam) - nm_lgamma(x + 1.0)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_ppois(q, lam):
+    if q < 0.0:
+        return 0.0
+    return 1.0 - nm_pgamma(q + 1.0, lam, True)
+
+def nm_qpois(p, lam):
+    if p < 0.0 or p > 1.0:
+        return NAN
+    lo = 0.0
+    hi = lam + 10.0 * math.sqrt(lam) + 20.0
+    while nm_ppois(hi, lam) < p:
+        hi = hi * 2.0 + 10.0
+    i = 0
+    while i < 120:
+        mid = math.floor((lo + hi) / 2.0)
+        if nm_ppois(mid, lam) < p:
+            lo = mid + 1.0
+        else:
+            hi = mid
+        i = i + 1
+    return lo
+
+def nm_dunif(x, a, b, logp):
+    if x < a or x > b:
+        if logp:
+            return NINF
+        return 0.0
+    v = -nm_log(b - a)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_punif(q, a, b):
+    if q <= a:
+        return 0.0
+    if q >= b:
+        return 1.0
+    return (q - a) / (b - a)
+
+def nm_qunif(p, a, b):
+    return a + p * (b - a)
+
+def nm_dexp(x, rate, logp):
+    if x < 0.0:
+        if logp:
+            return NINF
+        return 0.0
+    v = nm_log(rate) - rate * x
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_pexp(q, rate):
+    if q <= 0.0:
+        return 0.0
+    return 1.0 - nm_exp(-rate * q)
+
+def nm_qexp(p, rate):
+    if p <= 0.0:
+        return 0.0
+    if p >= 1.0:
+        return INF
+    return -nm_log(1.0 - p) / rate
+
+def nm_dweibull(x, shape, scale, logp):
+    if x < 0.0:
+        if logp:
+            return NINF
+        return 0.0
+    if x == 0.0:
+        if shape < 1.0:
+            return INF
+        if shape == 1.0:
+            return 1.0 / scale
+        return 0.0
+    v = nm_log(shape) - nm_log(scale) + (shape - 1.0) * (nm_log(x) - nm_log(scale)) - (x / scale) ** shape
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_pweibull(q, shape, scale):
+    if q <= 0.0:
+        return 0.0
+    return 1.0 - nm_exp(-((q / scale) ** shape))
+
+def nm_qweibull(p, shape, scale):
+    return scale * ((-nm_log(1.0 - p)) ** (1.0 / shape))
+
+def nm_dlnorm(x, ml, sl, logp):
+    if x <= 0.0:
+        if logp:
+            return NINF
+        return 0.0
+    return nm_dnorm(nm_log(x), ml, sl, logp) - nm_log(x)
+
+def nm_plnorm(q, ml, sl):
+    if q <= 0.0:
+        return 0.0
+    return nm_pnorm(nm_log(q), ml, sl)
+
+def nm_qlnorm(p, ml, sl):
+    return nm_exp(nm_qnorm(p, ml, sl))
+
+def nm_dlogis(x, loc, scale, logp):
+    z = (x - loc) / scale
+    v = -z - nm_log(scale) - 2.0 * nm_log(1.0 + nm_exp(-z))
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_plogis(q, loc, scale):
+    z = (q - loc) / scale
+    if z > 40.0:
+        return 1.0
+    if z < -40.0:
+        return 0.0
+    return 1.0 / (1.0 + nm_exp(-z))
+
+def nm_qlogis(p, loc, scale):
+    return loc + scale * nm_log(p / (1.0 - p))
+
+def nm_dcauchy(x, loc, scale, logp):
+    z = (x - loc) / scale
+    v = -nm_log(PI * scale) - nm_log(1.0 + z * z)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_pcauchy(q, loc, scale):
+    return 0.5 + nm_atan((q - loc) / scale) / PI
+
+def nm_qcauchy(p, loc, scale):
+    return loc + scale * nm_tan(PI * (p - 0.5))
+
+def nm_dt(x, df, logp):
+    v = nm_lgamma((df + 1.0) / 2.0) - nm_lgamma(df / 2.0) - 0.5 * nm_log(df * PI) - (df + 1.0) / 2.0 * nm_log(1.0 + x * x / df)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_pt(q, df):
+    if q == 0.0:
+        return 0.5
+    x = df / (df + q * q)
+    if q > 0.0:
+        return 1.0 - 0.5 * nm_pbeta(x, df / 2.0, 0.5)
+    return 0.5 * nm_pbeta(x, df / 2.0, 0.5)
+
+def nm_qt(p, df):
+    if p == 0.5:
+        return 0.0
+    lo = -1e3
+    hi = 1e3
+    i = 0
+    while i < 200:
+        mid = (lo + hi) / 2.0
+        if nm_pt(mid, df) < p:
+            lo = mid
+        else:
+            hi = mid
+        i = i + 1
+    return (lo + hi) / 2.0
+
+def nm_dchisq(x, df, logp):
+    if x < 0.0:
+        if logp:
+            return NINF
+        return 0.0
+    v = (df / 2.0 - 1.0) * nm_log(x) - x / 2.0 - nm_lgamma(df / 2.0) - (df / 2.0) * nm_log(2.0)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_pchisq(q, df):
+    if q <= 0.0:
+        return 0.0
+    return nm_pgamma(df / 2.0, q / 2.0, True)
+
+def nm_qchisq(p, df):
+    return 2.0 * nm_qgamma(p, df / 2.0, True)
+
+def nm_df(x, d1, d2, logp):
+    if x < 0.0:
+        if logp:
+            return NINF
+        return 0.0
+    v = nm_lgamma((d1 + d2) / 2.0) - nm_lgamma(d1 / 2.0) - nm_lgamma(d2 / 2.0) + (d1 / 2.0) * nm_log(d1 / d2) + (d1 / 2.0 - 1.0) * nm_log(x) - ((d1 + d2) / 2.0) * nm_log(1.0 + d1 * x / d2)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_pf(q, d1, d2):
+    if q <= 0.0:
+        return 0.0
+    x = d1 * q / (d1 * q + d2)
+    return nm_pbeta(x, d1 / 2.0, d2 / 2.0)
+
+def nm_qf(p, d1, d2):
+    x = nm_qbeta(p, d1 / 2.0, d2 / 2.0)
+    return (x * d2) / (d1 * (1.0 - x))
+
+def nm_dgeom(x, prob, logp):
+    if x < 0.0:
+        if logp:
+            return NINF
+        return 0.0
+    v = nm_log(prob) + x * nm_log(1.0 - prob)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_pgeom(q, prob):
+    if q < 0.0:
+        return 0.0
+    return 1.0 - (1.0 - prob) ** (math.floor(q) + 1.0)
+
+def nm_qgeom(p, prob):
+    return math.ceil(nm_log(1.0 - p) / nm_log(1.0 - prob) - 1.0)
+
+def nm_dnbinom(x, size, prob, logp):
+    if x < 0.0:
+        if logp:
+            return NINF
+        return 0.0
+    v = nm_lgamma(x + size) - nm_lgamma(size) - nm_lgamma(x + 1.0) + size * nm_log(prob) + x * nm_log(1.0 - prob)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_pnbinom(q, size, prob):
+    if q < 0.0:
+        return 0.0
+    return nm_pbeta(prob, size, math.floor(q) + 1.0)
+
+def nm_qnbinom(p, size, prob):
+    lo = 0.0
+    hi = size * (1.0 - prob) / prob + 10.0 * math.sqrt(size * (1.0 - prob)) / prob + 20.0
+    while nm_pnbinom(hi, size, prob) < p:
+        hi = hi * 2.0 + 10.0
+    i = 0
+    while i < 120:
+        mid = math.floor((lo + hi) / 2.0)
+        if nm_pnbinom(mid, size, prob) < p:
+            lo = mid + 1.0
+        else:
+            hi = mid
+        i = i + 1
+    return lo
+
+def nm_dhyper(x, m, n, k, logp):
+    if x < 0.0 or x > m or x > k or (k - x) > n:
+        if logp:
+            return NINF
+        return 0.0
+    v = nm_lgamma(m + 1.0) - nm_lgamma(x + 1.0) - nm_lgamma(m - x + 1.0) + nm_lgamma(n + 1.0) - nm_lgamma(k - x + 1.0) - nm_lgamma(n - k + x + 1.0) - nm_lgamma(m + n + 1.0) + nm_lgamma(k + 1.0) + nm_lgamma(m + n - k + 1.0)
+    if logp:
+        return v
+    return nm_exp(v)
+
+def nm_phyper(q, m, n, k):
+    if q < 0.0:
+        return 0.0
+    hi = m
+    if k < hi:
+        hi = k
+    if q >= hi:
+        return 1.0
+    s = 0.0
+    i = 0.0
+    while i <= math.floor(q):
+        s = s + nm_dhyper(i, m, n, k, False)
+        i = i + 1.0
+    return s
+
+def nm_qhyper(p, m, n, k):
+    hi = m
+    if k < hi:
+        hi = k
+    i = 0.0
+    while i <= hi:
+        if nm_phyper(i, m, n, k) >= p:
+            return i
+        i = i + 1.0
+    return hi
+
+def nm_mul32(a, b):
+    alo = a & 65535
+    ahi = (a >> 16) & 65535
+    return (alo * b + (((ahi * b) & 65535) << 16)) & 4294967295
+
+MTS = {"mt": [], "mti": 624}
+
+def nm_set_seed(seed):
+    s = int(seed) & 4294967295
+    i = 0
+    while i < 50:
+        s = (nm_mul32(69069, s) + 1) & 4294967295
+        i = i + 1
+    st = [s]
+    i = 1
+    while i < 624:
+        prev = st[i - 1]
+        v = (nm_mul32(1812433253, prev ^ (prev >> 30)) + i) & 4294967295
+        st.append(v)
+        i = i + 1
+    MTS["mt"] = st
+    MTS["mti"] = 624
+
+def nm_mt_twist():
+    st = MTS["mt"]
+    i = 0
+    while i < 624:
+        y = (st[i] & 2147483648) | (st[(i + 1) % 624] & 2147483647)
+        v = st[(i + 397) % 624] ^ (y >> 1)
+        if y % 2 != 0:
+            v = v ^ 2567483615
+        st[i] = v & 4294967295
+        i = i + 1
+    MTS["mti"] = 0
+
+def nm_mt_u32():
+    if MTS["mti"] >= 624:
+        nm_mt_twist()
+    st = MTS["mt"]
+    y = st[MTS["mti"]]
+    MTS["mti"] = MTS["mti"] + 1
+    y = y ^ (y >> 11)
+    y = y ^ ((y << 7) & 2636928640)
+    y = y ^ ((y << 15) & 4022730752)
+    y = y ^ (y >> 18)
+    return y & 4294967295
+
+def nm_runif():
+    return (nm_mt_u32() + 0.5) * 2.3283064365386963e-10
+
+def nm_rnorm(mu, sd):
+    u1 = nm_runif()
+    u2 = nm_runif()
+    if u1 < 1e-300:
+        u1 = 1e-300
+    z = math.sqrt(-2.0 * nm_log(u1)) * nm_cos(TWOPI * u2)
+    return mu + sd * z
+
+def nm_rpois(lam):
+    if lam < 30.0:
+        l = nm_exp(-lam)
+        k = 0.0
+        p = 1.0
+        while True:
+            p = p * nm_runif()
+            if p <= l:
+                return k
+            k = k + 1.0
+    u = nm_runif()
+    return nm_qpois(u, lam)
+
+def nm_rexp(rate):
+    u = nm_runif()
+    if u < 1e-300:
+        u = 1e-300
+    return -nm_log(u) / rate
+
+def nm_rbinom(n, prob):
+    return nm_qb(nm_runif(), n, prob)
+
+def nm_rgamma(shape, scale):
+    return nm_qgamma(nm_runif(), shape, True) * scale
+
+def nm_dbinom(x, size, prob, logp):
+    return nm_db(x, size, prob, logp)
+
+def nm_pbinom(q, size, prob):
+    return nm_pb(q, size, prob)
+
+def nm_qbinom(p, size, prob):
+    return nm_qb(p, size, prob)
+
+def nm_dgamma(x, shape, rate, logp):
+    if shape <= 0.0:
+        return float("nan")
+    if rate <= 0.0:
+        return float("nan")
+    if x < 0.0:
+        if logp:
+            return float("-inf")
+        return 0.0
+    lp = shape * nm_log(rate) - nm_lgamma(shape)
+    if x > 0.0:
+        lp = lp + (shape - 1.0) * nm_log(x) - rate * x
+    if logp:
+        return lp
+    return nm_exp(lp)

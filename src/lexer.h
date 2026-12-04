@@ -1,5 +1,5 @@
-#ifndef K_LEXER_H
-#define K_LEXER_H
+#ifndef PYREL_LEXER_H
+#define PYREL_LEXER_H
 
 #include <stdint.h>
 #include <stddef.h>

@@ -1,0 +1,10 @@
+import rgram as g
+import rprint as pr
+
+def main():
+    blk = g.pg_parse("for (i in 1:3) print(i)")
+    print(pr.pr_deparse(blk))
+    n = blk["b"][0]
+    print(str(keys(n)))
+
+main()

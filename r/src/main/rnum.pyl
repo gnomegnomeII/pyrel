@@ -1,0 +1,141 @@
+import math
+import rtypes as t
+import rvec as v
+import rcoerce as co
+import rchar as ch
+import rprint as pr
+import rarith as ar
+import rrelop as rl
+import rattr as at
+import rsubset as ss
+import rseq as sq
+import rbuiltin as rb
+import rnmath as nm
+import rgram as g
+
+def ev_fnum(argv, nms, key, idx, d):
+    a = rb.rb_arg(argv, nms, key, idx, None)
+    if a == None:
+        return d
+    vv = t.vec(a)
+    if len(vv) == 0:
+        return d
+    if t.is_na(vv[0]):
+        return float("nan")
+    return co.to_double(vv[0])
+
+def ev_fint(argv, nms, key, idx, d):
+    x = ev_fnum(argv, nms, key, idx, float(d))
+    if x != x:
+        return int(d)
+    return int(x)
+
+def ev_fstr(argv, nms, key, idx, d):
+    a = rb.rb_arg(argv, nms, key, idx, None)
+    if a == None:
+        return d
+    vv = t.vec(a)
+    if len(vv) == 0:
+        return d
+    return co.to_chr_elem(vv[0])
+
+def ev_fflag(argv, nms, key, idx, d):
+    a = rb.rb_arg(argv, nms, key, idx, None)
+    if a == None:
+        return d
+    return t.is_true(a)
+
+def ev_len(argv):
+    return len(argv)
+
+def ev_need(argv, n):
+    return len(argv) >= n
+
+def ev_map_num(x, f):
+    return rb.rb_map1(x, f)
+
+def ev_log(x, base):
+    return rb.rb_map1(x, ev_log1)
+
+def ev_log1(a):
+    return nm.nm_log(a)
+
+def ev_log_base(x, base):
+    vals = t.vec(x)
+    out = []
+    b = co.to_double(base)
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+        else:
+            out.append(nm.nm_log(co.to_double(e)) / nm.nm_log(b))
+        i = i + 1
+    return t.atomic("num", out, t.att(x))
+
+def ev_matrix_mul(a, b):
+    da = at.at_dim(a)
+    db = at.at_dim(b)
+    if da == None or db == None:
+        return t.err("requires numeric/complex matrix/vector arguments")
+    av = t.vec(da)
+    bv = t.vec(db)
+    if len(av) != 2 or len(bv) != 2:
+        return t.err("requires numeric/complex matrix/vector arguments")
+    n = int(av[0])
+    k = int(av[1])
+    k2 = int(bv[0])
+    m = int(bv[1])
+    if k != k2:
+        return t.err("non-conformable arguments")
+    xa = t.vec(a)
+    xb = t.vec(b)
+    out = []
+    i = 0
+    while i < n:
+        j = 0
+        while j < m:
+            s = 0.0
+            p = 0
+            while p < k:
+                s = s + co.to_double(xa[i + p * n]) * co.to_double(xb[p + j * k])
+                p = p + 1
+            out.append(s)
+            j = j + 1
+        i = i + 1
+    res = t.num(out)
+    return t.attr_put(res, "dim", t.intv([n, m]))
+
+def ev_outer(op, a, b):
+    return ar.ar_outer(op, a, b)
+
+def ev_diag(x, nrow, ncol):
+    d = at.at_dim(x)
+    if d == None:
+        vals = t.vec(x)
+        n = len(vals)
+        out = []
+        i = 0
+        while i < n * n:
+            out.append(0.0)
+            i = i + 1
+        i = 0
+        while i < n:
+            out[i + i * n] = vals[i]
+            i = i + 1
+        res = t.atomic(t.tag(x), out, {})
+        return t.attr_put(res, "dim", t.intv([n, n]))
+    dv = t.vec(d)
+    nr = int(dv[0])
+    nc = int(dv[1])
+    lim = nr
+    if nc < lim:
+        lim = nc
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < lim:
+        out.append(vals[i + i * nr])
+        i = i + 1
+    return t.atomic(t.tag(x), out, {})

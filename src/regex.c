@@ -179,7 +179,7 @@ static Value bi_regex_match(int argc, Value *args) {
   int ok = re_match(pattern, text, NULL);
   free(pattern);
   free(text);
-  return ok ? K_TRUE : K_FALSE;
+  return ok ? PYREL_TRUE : PYREL_FALSE;
 }
 
 static Value bi_regex_find(int argc, Value *args) {
@@ -202,7 +202,7 @@ static Value bi_regex_find(int argc, Value *args) {
     if (anchored || !*start) break;
     start++;
   }
-  Value result = K_NONE;
+  Value result = PYREL_NONE;
   if (ok) {
     Value pair[2];
     pair[0] = V_FROM_INT((int64_t)(span.start - text));

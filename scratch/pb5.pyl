@@ -1,0 +1,4 @@
+import parallel
+print(1)
+parallel.workers()
+print(2)

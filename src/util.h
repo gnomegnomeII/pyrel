@@ -1,5 +1,5 @@
-#ifndef K_UTIL_H
-#define K_UTIL_H
+#ifndef PYREL_UTIL_H
+#define PYREL_UTIL_H
 
 #include <stddef.h>
 #include <stdint.h>

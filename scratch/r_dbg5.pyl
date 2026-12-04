@@ -1,0 +1,17 @@
+import reval as ev
+import rprint as pr
+import rtypes as t
+
+def main():
+    ev.ev_install(ev.ev_global())
+    x = ev.ev_run("c(1,2,3)")
+    print("x=" + pr.pr_show(x, 7))
+    r = ev.ev_builtin("[", [x, t.num([2.0])], ["", ""], ev.ev_global(), None)
+    print("direct=" + pr.pr_show(r, 7))
+    r2 = ev.ev_run("c(1,2,3)[2]")
+    print("eval=" + pr.pr_show(r2, 7))
+    r3 = ev.ev_run("x <- c(1,2,3)")
+    r4 = ev.ev_run("x[2]")
+    print("var=" + pr.pr_show(r4, 7))
+
+main()

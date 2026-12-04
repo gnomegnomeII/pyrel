@@ -1,0 +1,9 @@
+def deeper(n):
+    if n <= 0:
+        return 0
+    return 1 + deeper(n - 1)
+
+i = 25
+while i <= 400:
+    print(str(i) + " -> " + str(deeper(i)))
+    i = i * 2

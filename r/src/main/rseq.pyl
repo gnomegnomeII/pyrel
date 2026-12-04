@@ -1,0 +1,114 @@
+import rtypes as t
+import rvec as v
+
+def sq_colon(a, b):
+    if t.is_err(a):
+        return a
+    if t.is_err(b):
+        return b
+    x = first_num(a)
+    y = first_num(b)
+    if t.is_na(x) or t.is_na(y):
+        return t.num([t.na()])
+    out = []
+    if x <= y:
+        cur = x
+        while cur <= y + 1e-10:
+            out.append(cur)
+            cur = cur + 1.0
+    else:
+        cur = x
+        while cur >= y - 1e-10:
+            out.append(cur)
+            cur = cur - 1.0
+    return t.num(out)
+
+def first_num(x):
+    te = type(x)
+    if te == "float":
+        return x
+    if te == "int":
+        return float(x)
+    if t.is_null(x):
+        return t.na()
+    d = t.vec(x)
+    if len(d) == 0:
+        return t.na()
+    return d[0]
+
+def sq_seq_len(n):
+    out = []
+    i = 0
+    while i < n:
+        out.append(i + 1)
+        i = i + 1
+    return t.intv(out)
+
+def sq_seq_along(x):
+    return sq_seq_len(t.length_of(x))
+
+def sq_rep(x, times, each, length_out):
+    vals = t.vec(x)
+    out = []
+    if each != None:
+        e = int(each)
+        i = 0
+        while i < len(vals):
+            j = 0
+            while j < e:
+                out.append(vals[i])
+                j = j + 1
+            i = i + 1
+    else:
+        out = v.v_copy(vals)
+    if times != None:
+        out = v.v_repeat_all(out, int(times))
+    if length_out != None:
+        n = int(length_out)
+        res = []
+        i = 0
+        while i < n:
+            if len(out) > 0:
+                res.append(out[i % len(out)])
+            i = i + 1
+        out = res
+    return t.atomic(t.tag(x), out, t.att(x))
+
+def sq_seq(fromv, tov, byv, length_out):
+    if length_out != None:
+        n = int(length_out)
+        if n <= 0:
+            return t.num([])
+        if byv == None:
+            if fromv != None and tov != None:
+                a = fromv
+                b = tov
+                if n == 1:
+                    return t.num([a])
+                byv = (b - a) / float(n - 1)
+            else:
+                byv = 1.0
+        if fromv == None:
+            fromv = 1.0
+        out = []
+        i = 0
+        while i < n:
+            out.append(fromv + byv * i)
+            i = i + 1
+        return t.num(out)
+    if fromv == None and tov != None and byv == None:
+        fromv = 1.0
+    if byv == None:
+        byv = 1.0
+    out = []
+    if byv > 0:
+        cur = fromv
+        while cur <= tov + 1e-10:
+            out.append(cur)
+            cur = cur + byv
+    elif byv < 0:
+        cur = fromv
+        while cur >= tov - 1e-10:
+            out.append(cur)
+            cur = cur + byv
+    return t.num(out)

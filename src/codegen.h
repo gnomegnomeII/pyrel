@@ -1,11 +1,11 @@
-#ifndef K_CODEGEN_H
-#define K_CODEGEN_H
+#ifndef PYREL_CODEGEN_H
+#define PYREL_CODEGEN_H
 
 #include "ast.h"
 #include "emit.h"
 #include "util.h"
 
-#define K_MAX_SLOTS 128
+#define PYREL_MAX_SLOTS 128
 
 typedef struct {
   Emit e;
@@ -15,7 +15,7 @@ typedef struct {
   int breaks[64];
   int continues[64];
   int loop_depth;
-  int slot_reg[K_MAX_SLOTS];
+  int slot_reg[PYREL_MAX_SLOTS];
   int saved_mask;
   int has_frame;
   int fast_frame;

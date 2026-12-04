@@ -45,7 +45,7 @@ static Value bi_path_isdir(int argc, Value *args) {
   char *path = rt_to_cstr(args[0]);
   int ok = path_isdir(path);
   free(path);
-  return ok ? K_TRUE : K_FALSE;
+  return ok ? PYREL_TRUE : PYREL_FALSE;
 }
 
 static Value bi_path_dirname(int argc, Value *args) {

@@ -1,0 +1,670 @@
+import rtypes as t
+import rchar as ch
+import rcoerce as co
+
+
+def g_blank(n):
+    out = []
+    i = 0
+    while i < n:
+        out.append("")
+        i = i + 1
+    return out
+
+def g_is_digit(c):
+    return c >= "0" and c <= "9"
+
+def g_is_hex(c):
+    if g_is_digit(c):
+        return True
+    if c >= "a" and c <= "f":
+        return True
+    return c >= "A" and c <= "F"
+
+def g_is_ident_start(c):
+    if c >= "a" and c <= "z":
+        return True
+    if c >= "A" and c <= "Z":
+        return True
+    return c == "."
+
+def g_is_ident_part(c):
+    if g_is_ident_start(c):
+        return True
+    return g_is_digit(c) or c == "_"
+
+def g_scan_num(src, start):
+    n = len(src)
+    j = start
+    if src[j] == "0" and j + 1 < n:
+        if src[j + 1] == "x" or src[j + 1] == "X":
+            j = j + 2
+            while j < n and g_is_hex(src[j]):
+                j = j + 1
+            if j < n and src[j] == "L":
+                j = j + 1
+            return [ch.c_sub(src, start, j), j]
+    seen_dot = False
+    while j < n:
+        c = src[j]
+        if g_is_digit(c):
+            j = j + 1
+        elif c == "." and not seen_dot:
+            seen_dot = True
+            j = j + 1
+        else:
+            break
+    if j < n and (src[j] == "e" or src[j] == "E"):
+        k = j + 1
+        if k < n and (src[k] == "+" or src[k] == "-"):
+            k = k + 1
+        if k < n and g_is_digit(src[k]):
+            j = k
+            while j < n and g_is_digit(src[j]):
+                j = j + 1
+    if j < n and src[j] == "L":
+        j = j + 1
+    return [ch.c_sub(src, start, j), j]
+
+def g_numtok(txt, pos):
+    body = txt
+    isint = False
+    if len(body) > 0:
+        if body[len(body) - 1] == "L":
+            isint = True
+            body = ch.c_sub(body, 0, len(body) - 1)
+    if ch.c_starts(body, "0x") or ch.c_starts(body, "0X"):
+        v = 0.0
+        i = 2
+        while i < len(body):
+            d = ch.c_find("0123456789abcdef", ch.c_lower(body[i]))
+            if d < 0:
+                return {"k": "num", "v": 0.0, "i": isint, "p": pos}
+            v = v * 16.0 + float(d)
+            i = i + 1
+        return {"k": "num", "v": v, "i": isint, "p": pos}
+    val = co.parse_num(body)
+    if t.is_na(val):
+        val = 0.0
+    return {"k": "num", "v": val, "i": isint, "p": pos}
+
+def g_scan_op(src, start):
+    n = len(src)
+    three = ["<<-", "->>", ":::"]
+    two = ["<-", "->", "::", "<=", ">=", "==", "!=", "&&", "||", "|>", ":=", "**"]
+    i = 0
+    while i < len(three):
+        s = three[i]
+        if start + 3 <= n:
+            if ch.c_sub(src, start, start + 3) == s:
+                return [s, start + 3]
+        i = i + 1
+    i = 0
+    while i < len(two):
+        s = two[i]
+        if start + 2 <= n:
+            if ch.c_sub(src, start, start + 2) == s:
+                return [s, start + 2]
+        i = i + 1
+    c = src[start]
+    singles = "+-*/^~?:=<>!&|$@()[]{},;\\"
+    if ch.c_find(singles, c) >= 0:
+        return [c, start + 1]
+    return ["", start]
+
+def g_tokenize(src):
+    out = []
+    n = len(src)
+    i = 0
+    while i < n:
+        c = src[i]
+        if c == " " or c == "\t" or c == "\r":
+            i = i + 1
+        elif c == "\n":
+            out.append({"k": "nl", "v": "\n", "p": i})
+            i = i + 1
+        elif c == "#":
+            while i < n and src[i] != "\n":
+                i = i + 1
+        elif c == "\"" or c == "'":
+            q = c
+            i = i + 1
+            buf = ""
+            closed = False
+            while i < n:
+                c2 = src[i]
+                if c2 == "\\":
+                    if i + 1 < n:
+                        e = src[i + 1]
+                        if e == "n":
+                            buf = buf + "\n"
+                        elif e == "t":
+                            buf = buf + "\t"
+                        elif e == "r":
+                            buf = buf + "\r"
+                        elif e == "\\":
+                            buf = buf + "\\"
+                        elif e == "\"":
+                            buf = buf + "\""
+                        elif e == "'":
+                            buf = buf + "'"
+                        elif e == "`":
+                            buf = buf + "`"
+                        elif e == "0":
+                            buf = buf + ""
+                        else:
+                            buf = buf + e
+                        i = i + 2
+                    else:
+                        i = i + 1
+                elif c2 == q:
+                    i = i + 1
+                    closed = True
+                    break
+                else:
+                    buf = buf + c2
+                    i = i + 1
+            out.append({"k": "str", "v": buf, "c": closed, "p": i})
+        elif c == "`":
+            i = i + 1
+            buf = ""
+            while i < n and src[i] != "`":
+                buf = buf + src[i]
+                i = i + 1
+            if i < n:
+                i = i + 1
+            out.append({"k": "sym", "v": buf, "p": i})
+        elif c == "%":
+            j = i + 1
+            while j < n and src[j] != "%" and src[j] != "\n":
+                j = j + 1
+            if j < n and src[j] == "%":
+                out.append({"k": "op", "v": ch.c_sub(src, i, j + 1), "p": i})
+                i = j + 1
+            else:
+                out.append({"k": "op", "v": "%", "p": i})
+                i = i + 1
+        elif g_is_digit(c):
+            r = g_scan_num(src, i)
+            out.append(g_numtok(r[0], i))
+            i = r[1]
+        elif c == "." and i + 1 < n and g_is_digit(src[i + 1]):
+            r = g_scan_num(src, i)
+            out.append(g_numtok(r[0], i))
+            i = r[1]
+        elif g_is_ident_start(c):
+            j = i + 1
+            while j < n and g_is_ident_part(src[j]):
+                j = j + 1
+            out.append({"k": "sym", "v": ch.c_sub(src, i, j), "p": i})
+            i = j
+        else:
+            r = g_scan_op(src, i)
+            if r[0] == "":
+                i = i + 1
+            else:
+                out.append({"k": "op", "v": r[0], "p": i})
+                i = r[1]
+    out.append({"k": "eof", "v": "", "p": n})
+    return out
+
+def pg_new(toks):
+    return {"t": toks, "i": 0}
+
+def pg_peek(p):
+    return p["t"][p["i"]]
+
+def pg_at(p):
+    return p["t"][p["i"]]["k"]
+
+def pg_text(p):
+    tk0 = p["t"][p["i"]]
+    k = tk0["k"]
+    if k == "num" or k == "nl" or k == "eof":
+        return ""
+    return tk0["v"]
+
+def pg_next_text(p):
+    if p["i"] + 1 >= len(p["t"]):
+        return ""
+    tk0 = p["t"][p["i"] + 1]
+    if tk0["k"] == "op":
+        return tk0["v"]
+    return ""
+
+def pg_adv(p):
+    tk0 = p["t"][p["i"]]
+    if p["i"] < len(p["t"]) - 1:
+        p["i"] = p["i"] + 1
+    return tk0
+
+def pg_nl(p):
+    while pg_at(p) == "nl":
+        pg_adv(p)
+
+def pg_sep(p):
+    while True:
+        k = pg_at(p)
+        if k == "nl":
+            pg_adv(p)
+        elif k == "op" and pg_text(p) == ";":
+            pg_adv(p)
+        else:
+            return
+
+def pg_is_op(p, s):
+    if pg_at(p) != "op":
+        return False
+    return pg_text(p) == s
+
+def pg_expect(p, s):
+    if pg_is_op(p, s):
+        pg_adv(p)
+        return True
+    return False
+
+def pg_name(p):
+    tk0 = pg_peek(p)
+    if tk0["k"] == "sym" or tk0["k"] == "str":
+        pg_adv(p)
+        return tk0["v"]
+    if tk0["k"] == "op" and tk0["v"] == "...":
+        pg_adv(p)
+        return "..."
+    return ""
+
+def pg_bp(p):
+    tk0 = pg_peek(p)
+    if tk0["k"] != "op":
+        return None
+    s = tk0["v"]
+    if s == "?":
+        return [1, 2]
+    if s == "=":
+        return [2, 2]
+    if s == "<-" or s == "<<-":
+        return [3, 3]
+    if s == "->" or s == "->>":
+        return [3, 4]
+    if s == "~":
+        return [4, 5]
+    if s == "||" or s == "|":
+        return [5, 6]
+    if s == "&&" or s == "&":
+        return [6, 7]
+    if s == "==" or s == "!=" or s == "<" or s == ">" or s == "<=" or s == ">=":
+        return [8, 9]
+    if s == "+" or s == "-":
+        return [9, 10]
+    if s == "*" or s == "/":
+        return [10, 11]
+    if s == "|>" or s == "**":
+        return [11, 12]
+    if s == ":":
+        return [12, 13]
+    if s == "^":
+        return [14, 14]
+    if len(s) > 1 and s[0] == "%" and s[len(s) - 1] == "%":
+        return [11, 12]
+    return None
+
+def pg_paren_expr(p):
+    pg_expect(p, "(")
+    pg_nl(p)
+    e = pg_expr(p, 0)
+    pg_nl(p)
+    pg_expect(p, ")")
+    return e
+
+def pg_args(p):
+    args = []
+    nms = []
+    pg_nl(p)
+    if pg_is_op(p, ")"):
+        pg_adv(p)
+        return [args, nms]
+    while True:
+        pg_nl(p)
+        nm = ""
+        k = pg_at(p)
+        if k == "sym" or k == "str":
+            if pg_next_text(p) == "=":
+                nm = pg_text(p)
+                pg_adv(p)
+                pg_adv(p)
+                pg_nl(p)
+        if pg_is_op(p, ",") or pg_is_op(p, ")"):
+            args.append(t.a_missing())
+        else:
+            args.append(pg_expr(p, 0))
+        nms.append(nm)
+        pg_nl(p)
+        if pg_is_op(p, ","):
+            pg_adv(p)
+            continue
+        if pg_is_op(p, ")"):
+            pg_adv(p)
+            break
+        break
+    return [args, nms]
+
+def pg_subset(p, lhs, dbl):
+    args = []
+    while True:
+        pg_nl(p)
+        if pg_is_op(p, ",") or pg_is_op(p, "]"):
+            args.append(t.a_missing())
+        else:
+            args.append(pg_expr(p, 0))
+        pg_nl(p)
+        if pg_is_op(p, ","):
+            pg_adv(p)
+            continue
+        break
+    pg_expect(p, "]")
+    if dbl:
+        pg_expect(p, "]")
+    allargs = []
+    allargs.append(lhs)
+    i = 0
+    while i < len(args):
+        allargs.append(args[i])
+        i = i + 1
+    opname = "["
+    if dbl:
+        opname = "[["
+    return t.a_call(t.a_sym(opname), allargs, g_blank(len(allargs)))
+
+def pg_call(p, lhs):
+    pg_adv(p)
+    r = pg_args(p)
+    return t.a_call(lhs, r[0], r[1])
+
+def pg_block(p):
+    pg_adv(p)
+    out = []
+    pg_sep(p)
+    while pg_at(p) != "eof":
+        if pg_is_op(p, "}"):
+            pg_adv(p)
+            break
+        out.append(pg_expr(p, 0))
+        if pg_is_op(p, ";"):
+            pg_sep(p)
+        elif pg_at(p) == "nl":
+            pg_sep(p)
+        elif pg_is_op(p, "}"):
+            pg_adv(p)
+            break
+        else:
+            break
+    return t.a_blk(out)
+
+def pg_function(p):
+    names = []
+    defs = []
+    pg_nl(p)
+    if pg_is_op(p, "("):
+        pg_adv(p)
+        pg_nl(p)
+        done = False
+        if pg_is_op(p, ")"):
+            pg_adv(p)
+            done = True
+        while not done:
+            nm = pg_name(p)
+            names.append(nm)
+            defs.append(None)
+            pg_nl(p)
+            if pg_is_op(p, "="):
+                pg_adv(p)
+                pg_nl(p)
+                defs[len(defs) - 1] = pg_expr(p, 0)
+            pg_nl(p)
+            if pg_is_op(p, ","):
+                pg_adv(p)
+                pg_nl(p)
+                continue
+            if pg_is_op(p, ")"):
+                pg_adv(p)
+            done = True
+    pg_nl(p)
+    body = pg_expr(p, 0)
+    return {"k": "fun", "kc": 16, "f": names, "d": defs, "b": body}
+
+def pg_if(p):
+    pg_nl(p)
+    c = pg_expr(p, 0)
+    if pg_is_op(p, "("):
+        c = pg_paren_expr(p)
+    pg_nl(p)
+    tb = pg_expr(p, 0)
+    save = p["i"]
+    pg_nl(p)
+    if pg_at(p) == "sym":
+        if pg_text(p) == "else":
+            pg_adv(p)
+            pg_nl(p)
+            eb = pg_expr(p, 0)
+            return t.a_if(c, tb, eb)
+    p["i"] = save
+    return t.a_if(c, tb, None)
+
+def pg_for(p):
+    pg_nl(p)
+    if pg_is_op(p, "("):
+        pg_adv(p)
+    pg_nl(p)
+    nm = pg_name(p)
+    pg_nl(p)
+    if pg_at(p) == "sym":
+        if pg_text(p) == "in":
+            pg_adv(p)
+    pg_nl(p)
+    seq = pg_expr(p, 0)
+    pg_nl(p)
+    pg_expect(p, ")")
+    pg_nl(p)
+    body = pg_expr(p, 0)
+    return t.a_for(nm, seq, body)
+
+def pg_while(p):
+    pg_nl(p)
+    c = pg_paren_expr(p)
+    pg_nl(p)
+    body = pg_expr(p, 0)
+    return t.a_while(c, body)
+
+def pg_repeat(p):
+    pg_nl(p)
+    body = pg_expr(p, 0)
+    return t.a_repeat(body)
+
+def pg_return(p):
+    if pg_is_op(p, "("):
+        pg_adv(p)
+        pg_nl(p)
+        if pg_is_op(p, ")"):
+            pg_adv(p)
+            return t.a_ret(None)
+        e = pg_expr(p, 0)
+        pg_nl(p)
+        pg_expect(p, ")")
+        return t.a_ret(e)
+    if pg_at(p) == "nl" or pg_at(p) == "eof":
+        return t.a_ret(None)
+    if pg_is_op(p, ";") or pg_is_op(p, "}"):
+        return t.a_ret(None)
+    e = pg_expr(p, 0)
+    return t.a_ret(e)
+
+def pg_prefix(p):
+    tk0 = pg_peek(p)
+    k = tk0["k"]
+    if k == "num":
+        pg_adv(p)
+        if tk0["i"]:
+            return {"k": "int", "kc": 2, "v": tk0["v"]}
+        return t.a_num(tk0["v"])
+    if k == "str":
+        pg_adv(p)
+        return t.a_str(tk0["v"])
+    if k == "sym":
+        pg_adv(p)
+        s = tk0["v"]
+        if s == "function":
+            return pg_function(p)
+        if s == "if":
+            return pg_if(p)
+        if s == "for":
+            return pg_for(p)
+        if s == "while":
+            return pg_while(p)
+        if s == "repeat":
+            return pg_repeat(p)
+        if s == "break":
+            return t.a_brk()
+        if s == "next":
+            return t.a_nxt()
+        if s == "return":
+            return pg_return(p)
+        if s == "TRUE":
+            return t.a_const("TRUE")
+        if s == "FALSE":
+            return t.a_const("FALSE")
+        if s == "NULL":
+            return t.a_const("NULL")
+        if s == "NA":
+            return t.a_const("NA")
+        if s == "NaN":
+            return t.a_const("NaN")
+        if s == "Inf":
+            return t.a_const("Inf")
+        if s == "NA_integer_":
+            return t.a_const("NA")
+        if s == "NA_real_":
+            return t.a_const("NA")
+        if s == "NA_character_":
+            return t.a_const("NA")
+        if s == "NA_complex_":
+            return t.a_const("NA")
+        if s == "T":
+            return t.a_sym("T")
+        if s == "F":
+            return t.a_sym("F")
+        return t.a_sym(s)
+    if k == "op":
+        s = tk0["v"]
+        if s == "(":
+            pg_adv(p)
+            pg_nl(p)
+            e = pg_expr(p, 0)
+            pg_nl(p)
+            pg_expect(p, ")")
+            return e
+        if s == "{":
+            return pg_block(p)
+        if s == "-" or s == "+":
+            pg_adv(p)
+            pg_nl(p)
+            e = pg_expr(p, 13)
+            return t.a_call(t.a_sym(s), [e], [""])
+        if s == "!":
+            pg_adv(p)
+            pg_nl(p)
+            e = pg_expr(p, 7)
+            return t.a_call(t.a_sym("!"), [e], [""])
+        if s == "~":
+            pg_adv(p)
+            pg_nl(p)
+            e = pg_expr(p, 4)
+            return t.a_call(t.a_sym("~"), [e], [""])
+        if s == "?":
+            pg_adv(p)
+            pg_nl(p)
+            e = pg_expr(p, 1)
+            return t.a_call(t.a_sym("?"), [e], [""])
+        if s == "\\":
+            pg_adv(p)
+            return pg_function(p)
+        if s == ";" or s == "," or s == ")" or s == "]" or s == "}":
+            return t.a_missing()
+    return t.a_missing()
+
+def pg_expr(p, minbp):
+    lhs = pg_prefix(p)
+    while True:
+        k = pg_at(p)
+        if k == "nl" or k == "eof":
+            break
+        if k == "op":
+            s = pg_text(p)
+            if s == "(":
+                lhs = pg_call(p, lhs)
+                continue
+            if s == "[":
+                pg_adv(p)
+                dbl = False
+                if pg_is_op(p, "["):
+                    dbl = True
+                    pg_adv(p)
+                lhs = pg_subset(p, lhs, dbl)
+                continue
+            if s == "$" or s == "@":
+                pg_adv(p)
+                pg_nl(p)
+                nm = pg_name(p)
+                lhs = t.a_call(t.a_sym(s), [lhs, t.a_str(nm)], ["", ""])
+                continue
+            if s == "::" or s == ":::":
+                pg_adv(p)
+                pg_nl(p)
+                nm = pg_name(p)
+                lhs = t.a_call(t.a_sym(s), [lhs, t.a_str(nm)], ["", ""])
+                continue
+        bp = pg_bp(p)
+        if bp == None:
+            break
+        lb = bp[0]
+        if lb < minbp:
+            break
+        op = pg_text(p)
+        pg_adv(p)
+        pg_nl(p)
+        rhs = pg_expr(p, bp[1])
+        if op == "**":
+            op = "^"
+        if op == "->" or op == "->>":
+            lhs = t.a_call(t.a_sym(op), [rhs, lhs], ["", ""])
+        else:
+            lhs = t.a_call(t.a_sym(op), [lhs, rhs], ["", ""])
+    return lhs
+
+def pg_program(toks):
+    p = pg_new(toks)
+    out = []
+    pg_sep(p)
+    while pg_at(p) != "eof":
+        out.append(pg_expr(p, 0))
+        if pg_at(p) == "nl":
+            pg_sep(p)
+        elif pg_is_op(p, ";"):
+            pg_sep(p)
+        elif pg_at(p) == "eof":
+            break
+        else:
+            break
+    return t.a_blk(out)
+
+def pg_parse(src):
+    return pg_program(g_tokenize(src))
+
+def pg_parse_file(path):
+    return pg_parse(read_file(path))
+
+def pg_literal(src):
+    blk = pg_parse(src)
+    body = blk["b"]
+    if len(body) == 0:
+        return t.null()
+    return body[0]

@@ -1,0 +1,81 @@
+import rtypes as t
+
+def v_rep(v, n):
+    out = []
+    if len(v) == 0:
+        return out
+    i = 0
+    while i < n:
+        out.append(v[i % len(v)])
+        i = i + 1
+    return out
+
+def v_copy(v):
+    out = []
+    i = 0
+    while i < len(v):
+        out.append(v[i])
+        i = i + 1
+    return out
+
+def v_slice(v, a, b):
+    out = []
+    i = a
+    while i < b:
+        out.append(v[i])
+        i = i + 1
+    return out
+
+def v_rev(v):
+    out = []
+    i = len(v) - 1
+    while i >= 0:
+        out.append(v[i])
+        i = i - 1
+    return out
+
+def v_extend(out, v):
+    i = 0
+    while i < len(v):
+        out.append(v[i])
+        i = i + 1
+    return out
+
+def v_repeat_all(v, n):
+    out = []
+    i = 0
+    while i < n:
+        v_extend(out, v)
+        i = i + 1
+    return out
+
+def v_zeros(n):
+    out = []
+    i = 0
+    while i < n:
+        out.append(0.0)
+        i = i + 1
+    return out
+
+def v_eq_elem(a, b):
+    if t.is_na(a) and t.is_na(b):
+        return True
+    if t.is_na(a) or t.is_na(b):
+        return False
+    ta = t.tag(a)
+    tb = t.tag(b)
+    if ta == "num" and tb == "num":
+        return a == b
+    if ta == "chr" and tb == "chr":
+        return a == b
+    if ta == "lgl" and tb == "lgl":
+        return a == b
+    return a == b
+
+def v_seq(n):
+    out = []
+    i = 0
+    while i < n:
+        out.append(i)
+        i = i + 1
+    return out

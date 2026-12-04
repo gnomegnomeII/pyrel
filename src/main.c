@@ -8,32 +8,32 @@
 #include "format.h"
 #include "http.h"
 #include "interp.h"
-#include "kasm.h"
+#include "pyasm.h"
 #include "parser.h"
 #include "resolver.h"
 #include "runtime.h"
 #include "vm.h"
 
-#ifndef K_EXE_SUFFIX
-#define K_EXE_SUFFIX ".exe"
+#ifndef PYREL_EXE_SUFFIX
+#define PYREL_EXE_SUFFIX ".exe"
 #endif
 
-#ifndef K_LIB
-#define K_LIB ""
+#ifndef PYREL_LIB
+#define PYREL_LIB ""
 #endif
 
 static void usage(void) {
-  fputs("k language\n\n", stdout);
+  fputs("pyrel\n\n", stdout);
   fputs("usage:\n", stdout);
-  fputs("  k run <file.k> [--backend=interp|vm|native]\n", stdout);
-  fputs("  k build <file.k> [-o <output>]\n", stdout);
-  fputs("  k emit <file.k> [-o <output.s>]\n", stdout);
-  fputs("  k asm <file.s> [-o <output.obj|output.exe>]\n", stdout);
-  fputs("  k test <file.k> [more.k ...]\n", stdout);
-  fputs("  k repl\n", stdout);
-  fputs("  k check <file.k>\n", stdout);
-  fputs("  k ir <file.k>\n", stdout);
-  fputs("  k fmt <file.k> [-o <output>]\n", stdout);
+  fputs("  pyrel run <file.pyl> [--backend=interp|vm|native]\n", stdout);
+  fputs("  pyrel build <file.pyl> [-o <output>]\n", stdout);
+  fputs("  pyrel emit <file.pyl> [-o <output.s>]\n", stdout);
+  fputs("  pyrel asm <file.s> [-o <output.obj|output.exe>]\n", stdout);
+  fputs("  pyrel test <file.pyl> [more.pyl ...]\n", stdout);
+  fputs("  pyrel repl\n", stdout);
+  fputs("  pyrel check <file.pyl>\n", stdout);
+  fputs("  pyrel ir <file.pyl>\n", stdout);
+  fputs("  pyrel fmt <file.pyl> [-o <output>]\n", stdout);
 }
 
 static char *output_name(const char *path, const char *suffix) {
@@ -47,9 +47,9 @@ static char *output_name(const char *path, const char *suffix) {
 
 static void command_repl(void) {
   char line[4096];
-  fputs("k language REPL. Type exit to quit.\n", stdout);
+  fputs("pyrel REPL. Type exit to quit.\n", stdout);
   for (;;) {
-    fputs("k> ", stdout);
+    fputs("pyrel> ", stdout);
     fflush(stdout);
     if (!fgets(line, sizeof(line), stdin)) break;
     size_t n = strlen(line);
@@ -78,19 +78,19 @@ static int command_test(int argc, char **argv) {
     Arena arena;
     memset(&arena, 0, sizeof(arena));
     Program *program = NULL;
-    if (!K_load(argv[i], &arena, &program)) {
+    if (!PYREL_load(argv[i], &arena, &program)) {
       failures++;
       continue;
     }
     interp_program(program);
-    if (!K_run_native(program)) failures++;
+    if (!PYREL_run_native(program)) failures++;
     else fputs("ok\n", stdout);
   }
   return failures ? 1 : 0;
 }
 
 int main(int argc, char **argv) {
-  if (K_LIB[0]) K_set_runtime_lib(K_LIB);
+  if (PYREL_LIB[0]) PYREL_set_runtime_lib(PYREL_LIB);
   if (argc < 2) {
     usage();
     return 0;
@@ -102,8 +102,8 @@ int main(int argc, char **argv) {
   }
 
   vm_init();
-  K_set_args(argc, argv);
-  K_install_import();
+  PYREL_set_args(argc, argv);
+  PYREL_install_import();
   http_install();
   json_install();
   os_install();
@@ -113,6 +113,7 @@ int main(int argc, char **argv) {
   mathx_install();
   server_install();
   path_install();
+  parallel_install();
 
   if (!strcmp(cmd, "repl")) {
     command_repl();
@@ -145,7 +146,7 @@ int main(int argc, char **argv) {
       size_t obj_len = 0;
       FILE *f = fopen(src, "rb");
       if (!f) {
-        fprintf(stderr, "kasm: cannot read %s\n", src);
+        fprintf(stderr, "pyasm: cannot read %s\n", src);
         free(out);
         return 1;
       }
@@ -156,17 +157,17 @@ int main(int argc, char **argv) {
       size_t got = fread(text, 1, (size_t)n, f);
       fclose(f);
       text[got] = 0;
-      ok = kasm_assemble_buffer(text, &obj, &obj_len, err, sizeof(err));
+      ok = pyasm_assemble_buffer(text, &obj, &obj_len, err, sizeof(err));
       free(text);
       if (ok) {
-        ok = K_link_object(obj, obj_len, out);
-        kasm_free(obj);
+        ok = PYREL_link_object(obj, obj_len, out);
+        pyasm_free(obj);
       }
     } else {
-      ok = kasm_assemble_file(src, out, err, sizeof(err));
+      ok = pyasm_assemble_file(src, out, err, sizeof(err));
     }
     if (!ok) {
-      if (err[0]) fprintf(stderr, "kasm: %s\n", err);
+      if (err[0]) fprintf(stderr, "pyasm: %s\n", err);
       free(out);
       return 1;
     }
@@ -192,7 +193,7 @@ int main(int argc, char **argv) {
   Arena arena;
   memset(&arena, 0, sizeof(arena));
   Program *program = NULL;
-  if (!K_load(path, &arena, &program)) return 1;
+  if (!PYREL_load(path, &arena, &program)) return 1;
 
   if (!strcmp(cmd, "check")) {
     int warnings = analyze_program(program, path);
@@ -204,7 +205,7 @@ int main(int argc, char **argv) {
     if (out) {
       FILE *f = fopen(out, "wb");
       if (!f) {
-        fprintf(stderr, "k: cannot write '%s'\n", out);
+        fprintf(stderr, "pyrel: cannot write '%s'\n", out);
         free(text);
         return 1;
       }
@@ -224,11 +225,11 @@ int main(int argc, char **argv) {
   }
   if (!strcmp(cmd, "emit")) {
     if (!out) out = output_name(path, ".s");
-    return K_emit_asm(program, out) ? 0 : 1;
+    return PYREL_emit_asm(program, out) ? 0 : 1;
   }
   if (!strcmp(cmd, "build")) {
-    if (!out) out = output_name(path, K_EXE_SUFFIX);
-    return K_build(program, out) ? 0 : 1;
+    if (!out) out = output_name(path, PYREL_EXE_SUFFIX);
+    return PYREL_build(program, out) ? 0 : 1;
   }
   if (!strcmp(cmd, "run")) {
     if (backend == 1) {
@@ -239,7 +240,7 @@ int main(int argc, char **argv) {
       vm_program(program);
       return 0;
     }
-    return K_run_native(program) ? 0 : 1;
+    return PYREL_run_native(program) ? 0 : 1;
   }
 
   usage();

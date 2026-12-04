@@ -1,0 +1,7 @@
+import parallel
+
+def add(a, b):
+    return a + b
+
+t = parallel.reduce(add, range(101), 0)
+print(str(t))

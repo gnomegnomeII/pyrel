@@ -1,19 +1,20 @@
-#ifndef K_RUNTIME_H
-#define K_RUNTIME_H
+#ifndef PYREL_RUNTIME_H
+#define PYREL_RUNTIME_H
 
 #include <stdint.h>
 #include <stddef.h>
 #include "util.h"
+#include "safe.h"
 
 typedef uint64_t Value;
 
-#define K_TRUE ((Value)3)
-#define K_FALSE ((Value)7)
-#define K_NONE ((Value)11)
+#define PYREL_TRUE ((Value)3)
+#define PYREL_FALSE ((Value)7)
+#define PYREL_NONE ((Value)11)
 
 #define V_IS_INT(v) (((v) & 3u) == 1u)
-#define V_IS_BOOL(v) ((v) == K_TRUE || (v) == K_FALSE)
-#define V_IS_NONE(v) ((v) == K_NONE)
+#define V_IS_BOOL(v) ((v) == PYREL_TRUE || (v) == PYREL_FALSE)
+#define V_IS_NONE(v) ((v) == PYREL_NONE)
 #define V_IS_OBJ(v) (((v) & 3u) == 0u)
 #define V_INT(v) ((int64_t)(v) >> 2)
 #define V_FROM_INT(n) ((((uint64_t)(int64_t)(n)) << 2) | 1u)
@@ -39,7 +40,14 @@ typedef struct Obj {
   ObjType type;
   unsigned mark;
   struct Obj *next;
+  uint32_t magic;
 } Obj;
+
+#define PYREL_OBJ_MAGIC 0x4C525950u
+
+/* Proves a value is a live object header before anything reads through it.
+   A wild or stale pointer fails here instead of faulting somewhere else. */
+Obj *rt_check_obj(Value v, const char *ctx);
 
 typedef struct {
   Obj h;
@@ -57,6 +65,9 @@ typedef struct {
   Value *items;
   size_t len;
   size_t cap;
+  /* append() is the hot method on any list; binding it once beats building a
+     fresh method object on every call in a loop. */
+  Value append_m;
 } ListObj;
 
 typedef struct {
@@ -177,6 +188,9 @@ Value rt_method(Value self, Value fn);
 Value rt_range(int64_t start, int64_t stop, int64_t step);
 Value rt_global_get(const char *name);
 void rt_global_set(const char *name, Value v);
+int rt_global_cell(const char *name);
+Value rt_gcell_get(int idx);
+void rt_gcell_set(int idx, Value v);
 
 Value rt_add(Value a, Value b);
 Value rt_sub(Value a, Value b);
@@ -227,10 +241,9 @@ Value *map_find(Map *m, const char *key);
 void map_put(Map *m, const char *key, Value v);
 MapEntry **map_entries(Map *m, int *count);
 void rt_install_modules(void);
-void K_set_args(int argc, char **argv);
-void K_set_cmdline(const char *cmd);
-void rt_import_star(Value mod);
-void json_install(void);
+void PYREL_set_args(int argc, char **argv);
+void PYREL_set_cmdline(const char *cmd);
+void rt_import_star(Value mod);void json_install(void);
 void os_install(void);
 void regex_install(void);
 void csv_install(void);
@@ -238,6 +251,8 @@ void hash_install(void);
 void mathx_install(void);
 void server_install(void);
 void path_install(void);
+void parallel_install(void);
+void rt_register_module(const char *name, Value mod);
 Value rt_import(Value name);
 
 #endif

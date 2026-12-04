@@ -1,5 +1,5 @@
-#ifndef K_VM_H
-#define K_VM_H
+#ifndef PYREL_VM_H
+#define PYREL_VM_H
 
 #include "ast.h"
 #include "runtime.h"

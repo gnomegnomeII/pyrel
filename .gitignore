@@ -7,6 +7,6 @@ build_check/
 *.lib
 *.s
 *_main.c
-k_io_test.txt
+pyrel_io_test.txt
 .DS_Store
 Thumbs.db

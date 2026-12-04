@@ -1,0 +1,14 @@
+import time
+def main():
+    n = 2000000
+    s = 0
+    i = 0
+    prev = time.nanos()
+    while i < n:
+        s = s + i
+        i = i + 1
+    now = time.nanos()
+    print(s)
+    print(now - prev)
+
+main()

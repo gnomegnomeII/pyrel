@@ -1,0 +1,9 @@
+import reval as ev
+import rtypes as t
+
+def main():
+    ev.ev_install(ev.ev_global())
+    r = ev.ev_eval_string("1 + 1")
+    print("loaded")
+
+main()

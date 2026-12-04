@@ -197,15 +197,15 @@ static const char *CALLEE_REGS[] = {"rbx", "r12", "r13", "r14", "r15"};
 static const char *FAST_ARGS[] = {"rdi", "rsi", "rdx", "rcx"};
 
 typedef struct {
-  int uses[K_MAX_SLOTS];
-  int writes[K_MAX_SLOTS];
+  int uses[PYREL_MAX_SLOTS];
+  int writes[PYREL_MAX_SLOTS];
 } SlotInfo;
 
 static void slot_scan_expr(Expr *e, SlotInfo *si) {
   if (!e) return;
   switch (e->kind) {
     case EX_VAR:
-      if (e->slot >= 0 && e->slot < K_MAX_SLOTS) si->uses[e->slot]++;
+      if (e->slot >= 0 && e->slot < PYREL_MAX_SLOTS) si->uses[e->slot]++;
       break;
     case EX_BIN:
       slot_scan_expr(e->as.bin.left, si);
@@ -252,7 +252,7 @@ static void slot_scan_stmt(Stmt *s, SlotInfo *si) {
       slot_scan_expr(s->as.expr, si);
       break;
     case S_ASSIGN:
-      if (s->as.assign.slot >= 0 && s->as.assign.slot < K_MAX_SLOTS)
+      if (s->as.assign.slot >= 0 && s->as.assign.slot < PYREL_MAX_SLOTS)
         si->writes[s->as.assign.slot]++;
       slot_scan_expr(s->as.assign.value, si);
       break;
@@ -270,7 +270,7 @@ static void slot_scan_stmt(Stmt *s, SlotInfo *si) {
       slot_scan_block(s->as.loop.body, si);
       break;
     case S_FOR:
-      if (s->as.forloop.slot >= 0 && s->as.forloop.slot < K_MAX_SLOTS)
+      if (s->as.forloop.slot >= 0 && s->as.forloop.slot < PYREL_MAX_SLOTS)
         si->writes[s->as.forloop.slot]++;
       slot_scan_expr(s->as.forloop.iter, si);
       slot_scan_block(s->as.forloop.body, si);
@@ -373,7 +373,7 @@ static int fast_memo_ok(FastFn *f) {
 }
 
 static int fast_slot_reg(Cg *cg, int slot) {
-  if (slot < 0 || slot >= K_MAX_SLOTS) return -1;
+  if (slot < 0 || slot >= PYREL_MAX_SLOTS) return -1;
   return cg->slot_reg[slot];
 }
 
@@ -666,7 +666,7 @@ static void fast_expr_to(Cg *cg, Expr *e, FastFn *fns, int nfns, const char *dst
         break;
       }
       fast_args(cg, e, fns, nfns);
-      emit(cg, "call K_fast_%d", f->fn_id);
+      emit(cg, "call PYREL_fast_%d", f->fn_id);
       if (strcmp(dst, "rax")) emit(cg, "mov %s, rax", dst);
       break;
     }
@@ -692,7 +692,7 @@ static int fast_tail_call(Cg *cg, Expr *e, FastFn *fns, int nfns) {
   if (!f || f->impure || f->memo) return 0;
   fast_args(cg, e, fns, nfns);
   emit_fast_epilogue(cg);
-  emit(cg, "jmp K_fast_%d", f->fn_id);
+  emit(cg, "jmp PYREL_fast_%d", f->fn_id);
   return 1;
 }
 
@@ -814,10 +814,10 @@ static void plan_fast_regs(Cg *cg, FastFn *f) {
   SlotInfo si;
   memset(&si, 0, sizeof(si));
   slot_scan_block(f->body, &si);
-  for (int i = 0; i < K_MAX_SLOTS; i++) cg->slot_reg[i] = -1;
+  for (int i = 0; i < PYREL_MAX_SLOTS; i++) cg->slot_reg[i] = -1;
 
   int free_mask = (1 << 5) - 1;
-  for (int i = 0; i < f->nslots && i < K_MAX_SLOTS; i++) {
+  for (int i = 0; i < f->nslots && i < PYREL_MAX_SLOTS; i++) {
     int hot = i < f->nparams || si.uses[i] > 1 || si.writes[i];
     if (!hot || !free_mask) continue;
     int r = 0;
@@ -828,7 +828,7 @@ static void plan_fast_regs(Cg *cg, FastFn *f) {
   cg->saved_mask = ((1 << 5) - 1) & ~free_mask;
 
   int max_slot = -1;
-  for (int i = 0; i < f->nslots && i < K_MAX_SLOTS; i++) {
+  for (int i = 0; i < f->nslots && i < PYREL_MAX_SLOTS; i++) {
     int live = i < f->nparams || si.uses[i] || si.writes[i];
     if (live && cg->slot_reg[i] < 0 && i > max_slot) max_slot = i;
   }
@@ -855,8 +855,8 @@ static void emit_fast_prologue(Cg *cg, FastFn *f) {
 static void emit_fast_wrapper(Cg *cg, FastFn *f) {
   int slow = new_label(cg);
   emit(cg, ".text");
-  emit(cg, ".globl K_fn_%d", f->fn_id);
-  emit(cg, "K_fn_%d:", f->fn_id);
+  emit(cg, ".globl PYREL_fn_%d", f->fn_id);
+  emit(cg, "PYREL_fn_%d:", f->fn_id);
   for (int i = 0; i < f->nparams; i++) {
     emit(cg, "mov rax, [@1+%d]", i * 8);
     emit(cg, "and eax, 3");
@@ -872,14 +872,14 @@ static void emit_fast_wrapper(Cg *cg, FastFn *f) {
   }
   for (int i = f->nparams - 1; i >= 0; i--)
     emit(cg, "pop %s", FAST_ARGS[i]);
-  emit(cg, "call K_fast_%d", f->fn_id);
+  emit(cg, "call PYREL_fast_%d", f->fn_id);
   emit(cg, "shl rax, 2");
   emit(cg, "or rax, 1");
   emit(cg, "pop rsi");
   emit(cg, "pop rdi");
   emit(cg, "ret");
   mark(cg, slow);
-  emit(cg, "jmp K_gen_%d", f->fn_id);
+  emit(cg, "jmp PYREL_gen_%d", f->fn_id);
 }
 
 static void emit_fast_function(Cg *cg, FastFn *f, FastFn *fns, int nfns) {
@@ -900,8 +900,8 @@ static void emit_fast_function(Cg *cg, FastFn *f, FastFn *fns, int nfns) {
   cg->loop_depth = 0;
 
   emit(cg, ".text");
-  emit(cg, ".globl K_fast_%d", f->fn_id);
-  emit(cg, "K_fast_%d:", f->fn_id);
+  emit(cg, ".globl PYREL_fast_%d", f->fn_id);
+  emit(cg, "PYREL_fast_%d:", f->fn_id);
   emit_fast_prologue(cg, f);
   if (cg->memo_on) emit_memo_probe(cg, f);
   if (!fast_block(cg, f->body, fns, nfns)) {

@@ -1,5 +1,5 @@
-#ifndef K_PARSER_H
-#define K_PARSER_H
+#ifndef PYREL_PARSER_H
+#define PYREL_PARSER_H
 
 #include <setjmp.h>
 

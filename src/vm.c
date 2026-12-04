@@ -10,10 +10,10 @@ typedef enum {
   VOP_TRUE,
   VOP_FALSE,
   VOP_NONE,
-  VOP_LOAD_LOCAL,
-  VOP_STORE_LOCAL,
-  VOP_LOAD_GLOBAL,
-  VOP_STORE_GLOBAL,
+  VOP_LOADL,
+  VOP_STOREL,
+  VOP_LOADG,
+  VOP_STOREG,
   VOP_ADD,
   VOP_SUB,
   VOP_MUL,
@@ -55,7 +55,7 @@ typedef enum {
 } OpCode;
 
 typedef struct {
-  int op;
+  unsigned char op;
   int a;
 } Instr;
 
@@ -78,18 +78,19 @@ static Chunk *new_chunk(void) {
 static int emit(Chunk *c, int op, int a) {
   if (c->n == c->cap) {
     c->cap = c->cap ? c->cap * 2 : 64;
-    c->code = xrealloc(c->code, sizeof(Instr) * c->cap);
+    c->code = xrealloc(c->code, sizeof(Instr) * (size_t)c->cap);
   }
-  c->code[c->n].op = op;
+  c->code[c->n].op = (unsigned char)op;
   c->code[c->n].a = a;
   return c->n++;
 }
 
 static int constant(Chunk *c, Value v) {
-  for (int i = 0; i < c->nconsts; i++) if (c->consts[i] == v) return i;
+  for (int i = 0; i < c->nconsts; i++)
+    if (c->consts[i] == v) return i;
   if (c->nconsts == c->capconsts) {
     c->capconsts *= 2;
-    c->consts = xrealloc(c->consts, sizeof(Value) * c->capconsts);
+    c->consts = xrealloc(c->consts, sizeof(Value) * (size_t)c->capconsts);
   }
   c->consts[c->nconsts] = v;
   return c->nconsts++;
@@ -99,12 +100,71 @@ static int string_const(Chunk *c, const char *s) {
   return constant(c, rt_string_lit(s));
 }
 
+static const char *const_cstr(Value v) {
+  if (V_IS_OBJ(v)) {
+    Obj *o = (Obj *)(uintptr_t)v;
+    if (o->type == OBJ_STRING) return ((StringObj *)o)->data;
+  }
+  return "";
+}
+
 static void compile_expr(Chunk *c, Expr *e);
-
 static void compile_block(Chunk *c, Block *b);
-
 static void compile_cond_jump(Chunk *c, Expr *e, int jump_if_true);
-static void compile_loop(Chunk *c, Stmt *s);
+
+typedef struct {
+  int is_for;
+  int *brk;
+  int nbrk;
+  int capbrk;
+  int *cnt;
+  int ncnt;
+  int capcnt;
+  int start;
+} LoopCtx;
+
+static LoopCtx *g_loops;
+static int g_nloops;
+static int g_caploops;
+
+static LoopCtx *loop_enter(int is_for, int start) {
+  if (g_nloops == g_caploops) {
+    g_caploops = g_caploops ? g_caploops * 2 : 8;
+    g_loops = xrealloc(g_loops, sizeof(LoopCtx) * (size_t)g_caploops);
+  }
+  LoopCtx *l = &g_loops[g_nloops++];
+  memset(l, 0, sizeof(*l));
+  l->is_for = is_for;
+  l->start = start;
+  return l;
+}
+
+static void loop_leave(void) {
+  if (g_nloops <= 0) return;
+  LoopCtx *l = &g_loops[--g_nloops];
+  free(l->brk);
+  free(l->cnt);
+}
+
+static void loop_patch_break(int pc) {
+  if (g_nloops <= 0) rt_fatal("'break' outside loop");
+  LoopCtx *l = &g_loops[g_nloops - 1];
+  if (l->nbrk == l->capbrk) {
+    l->capbrk = l->capbrk ? l->capbrk * 2 : 4;
+    l->brk = xrealloc(l->brk, sizeof(int) * (size_t)l->capbrk);
+  }
+  l->brk[l->nbrk++] = pc;
+}
+
+static void loop_patch_continue(int pc) {
+  if (g_nloops <= 0) rt_fatal("'continue' outside loop");
+  LoopCtx *l = &g_loops[g_nloops - 1];
+  if (l->ncnt == l->capcnt) {
+    l->capcnt = l->capcnt ? l->capcnt * 2 : 4;
+    l->cnt = xrealloc(l->cnt, sizeof(int) * (size_t)l->capcnt);
+  }
+  l->cnt[l->ncnt++] = pc;
+}
 
 static int bin_opcode(BinOp op) {
   switch (op) {
@@ -160,8 +220,8 @@ static void compile_expr(Chunk *c, Expr *e) {
     case EX_BOOL: emit(c, e->as.b ? VOP_TRUE : VOP_FALSE, 0); break;
     case EX_NONE: emit(c, VOP_NONE, 0); break;
     case EX_VAR:
-      if (e->slot >= 0) emit(c, VOP_LOAD_LOCAL, e->slot);
-      else emit(c, VOP_LOAD_GLOBAL, string_const(c, e->as.s));
+      if (e->slot >= 0) emit(c, VOP_LOADL, e->slot);
+      else emit(c, VOP_LOADG, rt_global_cell(e->as.s));
       break;
     case EX_BIN: {
       if (e->as.bin.op == OP_AND || e->as.bin.op == OP_OR) {
@@ -241,8 +301,8 @@ static void compile_block(Chunk *c, Block *b) {
         break;
       case S_ASSIGN:
         compile_expr(c, s->as.assign.value);
-        if (s->as.assign.slot >= 0) emit(c, VOP_STORE_LOCAL, s->as.assign.slot);
-        else emit(c, VOP_STORE_GLOBAL, string_const(c, s->as.assign.name));
+        if (s->as.assign.slot >= 0) emit(c, VOP_STOREL, s->as.assign.slot);
+        else emit(c, VOP_STOREG, rt_global_cell(s->as.assign.name));
         break;
       case S_SETATTR:
         compile_expr(c, s->as.setattr.base);
@@ -272,40 +332,56 @@ static void compile_block(Chunk *c, Block *b) {
         c->code[end].a = c->n;
         break;
       }
-      case S_WHILE:
-        compile_loop(c, s);
+      case S_WHILE: {
+        int start = c->n;
+        compile_cond_jump(c, s->as.loop.cond, 0);
+        int exit = c->n - 1;
+        loop_enter(0, start);
+        compile_block(c, s->as.loop.body);
+        emit(c, VOP_JMP, start);
+        c->code[exit].a = c->n;
+        LoopCtx *l = &g_loops[g_nloops - 1];
+        for (int j = 0; j < l->nbrk; j++) c->code[l->brk[j]].a = c->n;
+        for (int j = 0; j < l->ncnt; j++) c->code[l->cnt[j]].a = start;
+        loop_leave();
         break;
+      }
       case S_FOR: {
         compile_expr(c, s->as.forloop.iter);
         emit(c, VOP_ITER, 0);
         int start = c->n;
         emit(c, VOP_NEXT, 0);
         emit(c, VOP_DUP, 0);
-        emit(c, VOP_CONST, constant(c, K_NONE));
+        emit(c, VOP_NONE, 0);
         emit(c, VOP_EQ, 0);
         int exit = emit(c, VOP_JT, -1);
-        if (s->as.forloop.slot >= 0) emit(c, VOP_STORE_LOCAL, s->as.forloop.slot);
-        else emit(c, VOP_STORE_GLOBAL, string_const(c, s->as.forloop.var));
+        if (s->as.forloop.slot >= 0) emit(c, VOP_STOREL, s->as.forloop.slot);
+        else emit(c, VOP_STOREG, rt_global_cell(s->as.forloop.var));
+        loop_enter(1, start);
         compile_block(c, s->as.forloop.body);
         emit(c, VOP_JMP, start);
         c->code[exit].a = c->n;
         emit(c, VOP_POP, 0);
         emit(c, VOP_POP, 0);
+        LoopCtx *l = &g_loops[g_nloops - 1];
+        for (int j = 0; j < l->nbrk; j++) c->code[l->brk[j]].a = c->n;
+        for (int j = 0; j < l->ncnt; j++) c->code[l->cnt[j]].a = start;
+        loop_leave();
         break;
       }
       case S_DEF: {
         Chunk *body = compile_function_body(s);
         Value fn = rt_vmfunc(s->as.def.name, s->as.def.nparams, body, s->as.def.nslots);
         emit(c, VOP_CONST, constant(c, fn));
-        if (s->slot >= 0) emit(c, VOP_STORE_LOCAL, s->slot);
-        else emit(c, VOP_STORE_GLOBAL, string_const(c, s->as.def.name));
+        if (s->slot >= 0) emit(c, VOP_STOREL, s->slot);
+        else emit(c, VOP_STOREG, rt_global_cell(s->as.def.name));
         break;
       }
       case S_CLASS: {
         emit(c, VOP_CONST, constant(c, rt_class(s->as.cls.name)));
         emit(c, VOP_DUP, 0);
-        if (s->slot >= 0) emit(c, VOP_STORE_LOCAL, s->slot);
-        else emit(c, VOP_STORE_GLOBAL, string_const(c, s->as.cls.name));
+        if (s->slot >= 0) emit(c, VOP_STOREL, s->slot);
+        else emit(c, VOP_STOREG, rt_global_cell(s->as.cls.name));
         for (int j = 0; j < s->as.cls.body->n; j++) {
           Stmt *m = s->as.cls.body->items[j];
           if (m->kind != S_DEF) continue;
@@ -323,27 +399,35 @@ static void compile_block(Chunk *c, Block *b) {
         else emit(c, VOP_NONE, 0);
         emit(c, VOP_RETURN, 0);
         break;
-      case S_BREAK:
-        emit(c, VOP_JMP, -2);
+      case S_BREAK: {
+        if (g_nloops > 0 && g_loops[g_nloops - 1].is_for) emit(c, VOP_POP, 0);
+        int pc = emit(c, VOP_JMP, -1);
+        loop_patch_break(pc);
         break;
-      case S_CONTINUE:
-        emit(c, VOP_JMP, -3);
+      }
+      case S_CONTINUE: {
+        int pc = emit(c, VOP_JMP, -1);
+        loop_patch_continue(pc);
         break;
+      }
       case S_IMPORT:
         if (s->as.import.star) {
-          rt_fatal("'from ... import *' is not supported by the VM backend");
-        } else if (s->as.import.bind_module) {
-          emit(c, VOP_LOAD_GLOBAL, string_const(c, "__import__"));
+          emit(c, VOP_LOADG, rt_global_cell("__import_star__"));
           emit(c, VOP_CONST, string_const(c, s->as.import.module));
           emit(c, VOP_CALL, 1);
-          emit(c, VOP_STORE_GLOBAL, string_const(c, s->as.import.aliases[0]));
+          emit(c, VOP_POP, 0);
+        } else if (s->as.import.bind_module) {
+          emit(c, VOP_LOADG, rt_global_cell("__import__"));
+          emit(c, VOP_CONST, string_const(c, s->as.import.module));
+          emit(c, VOP_CALL, 1);
+          emit(c, VOP_STOREG, rt_global_cell(s->as.import.aliases[0]));
         } else {
           for (int j = 0; j < s->as.import.nnames; j++) {
-            emit(c, VOP_LOAD_GLOBAL, string_const(c, "__import__"));
+            emit(c, VOP_LOADG, rt_global_cell("__import__"));
             emit(c, VOP_CONST, string_const(c, s->as.import.module));
             emit(c, VOP_CALL, 1);
             emit(c, VOP_GETATTR, string_const(c, s->as.import.names[j]));
-            emit(c, VOP_STORE_GLOBAL, string_const(c, s->as.import.aliases[j]));
+            emit(c, VOP_STOREG, rt_global_cell(s->as.import.aliases[j]));
           }
         }
         break;
@@ -353,222 +437,395 @@ static void compile_block(Chunk *c, Block *b) {
   }
 }
 
-static void compile_loop(Chunk *c, Stmt *s) {
-  int start = c->n;
-  compile_expr(c, s->as.loop.cond);
-  int exit = emit(c, VOP_JF, -1);
-  int body = c->n;
-  compile_block(c, s->as.loop.body);
-  int cont = c->n;
-  emit(c, VOP_JMP, start);
-  c->code[exit].a = c->n;
-  for (int i = body; i < cont; i++) {
-    if (c->code[i].op == VOP_JMP && c->code[i].a == -2) c->code[i].a = c->n;
-    if (c->code[i].op == VOP_JMP && c->code[i].a == -3) c->code[i].a = cont;
-  }
-}
+#define VM_STACK_INIT 512
+#define VM_FRAME_LIMIT 8000
+
+typedef struct {
+  Chunk *chunk;
+  int ip;
+  int base;
+  int nlocals;
+  int held;
+} Act;
 
 typedef struct {
   Value *stack;
   int sp;
-  Chunk *chunk;
-  Value *locals;
-  int nlocals;
-} Frame;
+  int cap;
+  Act *frames;
+  int nframes;
+  int capframes;
+} VMState;
 
-#define FRAME_STACK 2048
-
-static Value run_chunk(Chunk *c, Value *locals, int nlocals);
-
-static Value vm_call(Value fn, Value *args, int n) {
-  VMFuncObj *f = (VMFuncObj *)(uintptr_t)fn;
-  int slots = f->nslots > 0 ? f->nslots : 1;
-  rt_enter_call();
-  Value *locals = xcalloc((size_t)slots, sizeof(Value));
-  rt_push_root(locals, slots);
-  for (int i = 0; i < f->arity && i < n; i++) locals[i] = args[i];
-  Value result = run_chunk((Chunk *)f->chunk, locals, slots);
-  rt_pop_root();
-  free(locals);
-  rt_leave_call();
-  return result;
+static void stack_need(VMState *s, int need) {
+  if (need <= s->cap) return;
+  int cap = s->cap ? s->cap : VM_STACK_INIT;
+  while (cap < need) cap *= 2;
+  s->stack = xrealloc(s->stack, (size_t)cap * sizeof(Value));
+  s->cap = cap;
 }
 
-static Value run_chunk(Chunk *c, Value *locals, int nlocals) {
-  Frame frame;
-  memset(&frame, 0, sizeof(frame));
-  frame.stack = xmalloc(FRAME_STACK * sizeof(Value));
-  frame.chunk = c;
-  frame.locals = locals;
-  frame.nlocals = nlocals;
-  rt_push_root(c->consts, c->nconsts);
-  int ip = 0;
-  int guard = 0;
-  while (ip < c->n) {
-    Instr in = c->code[ip++];
-    if (++guard > 100000000) rt_fatal("VM instruction limit exceeded");
+static Act *frame_need(VMState *s) {
+  if (s->nframes == s->capframes) {
+    s->capframes = s->capframes ? s->capframes * 2 : 64;
+    s->frames = xrealloc(s->frames, sizeof(Act) * (size_t)s->capframes);
+  }
+  return &s->frames[s->nframes++];
+}
+
+
+static Value vm_exec(VMState *s) {
+  Act *frames = s->frames;
+  Act *f = &frames[s->nframes - 1];
+  Chunk *chunk = f->chunk;
+  Instr *code = chunk->code;
+  Value *consts = chunk->consts;
+  Value *st = s->stack;
+  int sp = s->sp;
+  int ip = f->ip;
+  int base = f->base;
+
+  for (;;) {
+    Instr in = code[ip++];
     switch (in.op) {
-      case VOP_CONST: frame.stack[frame.sp++] = c->consts[in.a]; break;
-      case VOP_INT: frame.stack[frame.sp++] = V_FROM_INT(in.a); break;
-      case VOP_TRUE: frame.stack[frame.sp++] = K_TRUE; break;
-      case VOP_FALSE: frame.stack[frame.sp++] = K_FALSE; break;
-      case VOP_NONE: frame.stack[frame.sp++] = K_NONE; break;
-      case VOP_LOAD_LOCAL:
-        if (in.a < 0 || in.a >= frame.nlocals) rt_fatal("bad local slot");
-        frame.stack[frame.sp++] = frame.locals[in.a];
-        break;
-      case VOP_STORE_LOCAL:
-        if (in.a < 0 || in.a >= frame.nlocals) rt_fatal("bad local slot");
-        frame.locals[in.a] = frame.stack[--frame.sp];
-        break;
-      case VOP_LOAD_GLOBAL: {
-        char *name = rt_to_cstr(c->consts[in.a]);
-        frame.stack[frame.sp++] = rt_global_get(name);
-        free(name);
-        break;
-      }
-      case VOP_STORE_GLOBAL: {
-        Value v = frame.stack[--frame.sp];
-        char *name = rt_to_cstr(c->consts[in.a]);
-        rt_global_set(name, v);
-        free(name);
+      case VOP_CONST: st[sp++] = consts[in.a]; break;
+      case VOP_INT: st[sp++] = V_FROM_INT(in.a); break;
+      case VOP_TRUE: st[sp++] = PYREL_TRUE; break;
+      case VOP_FALSE: st[sp++] = PYREL_FALSE; break;
+      case VOP_NONE: st[sp++] = PYREL_NONE; break;
+      case VOP_LOADL: st[sp++] = st[base + in.a]; break;
+      case VOP_STOREL: st[base + in.a] = st[--sp]; break;
+      case VOP_LOADG: st[sp++] = rt_gcell_get(in.a); break;
+      case VOP_STOREG: rt_gcell_set(in.a, st[--sp]); break;
+      case VOP_ADD: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u) {
+          int64_t x = ((int64_t)a) >> 2;
+          int64_t y = ((int64_t)b) >> 2;
+          int64_t r;
+          if (!pyrel_add_ovf(x, y, &r) && pyrel_int_fits(r)) st[sp++] = V_FROM_INT(r);
+          else st[sp++] = rt_float((double)x + (double)y);
+        } else st[sp++] = rt_add(a, b);
         break;
       }
-      case VOP_ADD: case VOP_SUB: case VOP_MUL: case VOP_DIV: case VOP_MOD:
-      case VOP_POW: case VOP_FLOORDIV: case VOP_EQ: case VOP_NE:
-      case VOP_LT: case VOP_LE: case VOP_GT: case VOP_GE: case VOP_IN:
-      case VOP_BITOR: case VOP_BITXOR: case VOP_BITAND: case VOP_SHL: case VOP_SHR: {
-        Value b = frame.stack[--frame.sp];
-        Value a = frame.stack[--frame.sp];
-        Value r = K_NONE;
-        switch (in.op) {
-          case VOP_ADD: r = rt_add(a, b); break;
-          case VOP_SUB: r = rt_sub(a, b); break;
-          case VOP_MUL: r = rt_mul(a, b); break;
-          case VOP_DIV: r = rt_div(a, b); break;
-          case VOP_MOD: r = rt_mod(a, b); break;
-          case VOP_POW: r = rt_pow(a, b); break;
-          case VOP_FLOORDIV: r = rt_floordiv(a, b); break;
-          case VOP_EQ: r = rt_eq(a, b); break;
-          case VOP_NE: r = rt_ne(a, b); break;
-          case VOP_LT: r = rt_lt(a, b); break;
-          case VOP_LE: r = rt_le(a, b); break;
-          case VOP_GT: r = rt_gt(a, b); break;
-          case VOP_GE: r = rt_ge(a, b); break;
-          case VOP_IN: r = rt_contains(a, b); break;
-          case VOP_BITOR: r = rt_bitor(a, b); break;
-          case VOP_BITXOR: r = rt_bitxor(a, b); break;
-          case VOP_BITAND: r = rt_bitand(a, b); break;
-          case VOP_SHL: r = rt_shl(a, b); break;
-          case VOP_SHR: r = rt_shr(a, b); break;
-        }
-        frame.stack[frame.sp++] = r;
+      case VOP_SUB: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u) {
+          int64_t x = ((int64_t)a) >> 2;
+          int64_t y = ((int64_t)b) >> 2;
+          int64_t r;
+          if (!pyrel_sub_ovf(x, y, &r) && pyrel_int_fits(r)) st[sp++] = V_FROM_INT(r);
+          else st[sp++] = rt_float((double)x - (double)y);
+        } else st[sp++] = rt_sub(a, b);
         break;
       }
-      case VOP_BITNOT:
-        frame.stack[frame.sp - 1] = rt_bitnot(frame.stack[frame.sp - 1]);
+      case VOP_MUL: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u) {
+          int64_t x = ((int64_t)a) >> 2;
+          int64_t y = ((int64_t)b) >> 2;
+          int64_t r;
+          if (!pyrel_mul_ovf(x, y, &r) && pyrel_int_fits(r)) st[sp++] = V_FROM_INT(r);
+          else st[sp++] = rt_float((double)x * (double)y);
+        } else st[sp++] = rt_mul(a, b);
         break;
-      case VOP_NEG:
-        frame.stack[frame.sp - 1] = rt_neg(frame.stack[frame.sp - 1]);
+      }
+      case VOP_LT: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u)
+          st[sp++] = (((int64_t)a) >> 2) < (((int64_t)b) >> 2) ? PYREL_TRUE : PYREL_FALSE;
+        else st[sp++] = rt_lt(a, b);
         break;
-      case VOP_NOT:
-        frame.stack[frame.sp - 1] = rt_not(frame.stack[frame.sp - 1]);
+      }
+      case VOP_LE: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u)
+          st[sp++] = (((int64_t)a) >> 2) <= (((int64_t)b) >> 2) ? PYREL_TRUE : PYREL_FALSE;
+        else st[sp++] = rt_le(a, b);
         break;
-      case VOP_JMP:
-        ip = in.a;
+      }
+      case VOP_GT: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u)
+          st[sp++] = (((int64_t)a) >> 2) > (((int64_t)b) >> 2) ? PYREL_TRUE : PYREL_FALSE;
+        else st[sp++] = rt_gt(a, b);
         break;
-      case VOP_JF:
-        if (!rt_truthy(frame.stack[--frame.sp])) ip = in.a;
+      }
+      case VOP_GE: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u)
+          st[sp++] = (((int64_t)a) >> 2) >= (((int64_t)b) >> 2) ? PYREL_TRUE : PYREL_FALSE;
+        else st[sp++] = rt_ge(a, b);
         break;
-      case VOP_JT:
-        if (rt_truthy(frame.stack[--frame.sp])) ip = in.a;
+      }
+      case VOP_EQ: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if (a == b) st[sp++] = PYREL_TRUE;
+        else if ((a & 3u) == 1u && (b & 3u) == 1u) st[sp++] = PYREL_FALSE;
+        else st[sp++] = rt_eq(a, b);
         break;
-      case VOP_POP:
-        frame.sp--;
+      }
+      case VOP_NE: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if (a == b) st[sp++] = PYREL_FALSE;
+        else if ((a & 3u) == 1u && (b & 3u) == 1u) st[sp++] = PYREL_TRUE;
+        else st[sp++] = rt_ne(a, b);
         break;
-      case VOP_DUP:
-        frame.stack[frame.sp] = frame.stack[frame.sp - 1];
-        frame.sp++;
+      }
+      case VOP_NEG: {
+        Value a = st[sp - 1];
+        if ((a & 3u) == 1u) {
+          int64_t x = ((int64_t)a) >> 2;
+          st[sp - 1] = pyrel_int_fits(-x) ? V_FROM_INT(-x) : rt_float(-(double)x);
+        } else st[sp - 1] = rt_neg(a);
         break;
+      }
+      case VOP_NOT: {
+        Value a = st[sp - 1];
+        int t;
+        if (a == PYREL_FALSE || a == PYREL_NONE) t = 0;
+        else if ((a & 3u) == 1u) t = (((int64_t)a) >> 2) != 0;
+        else t = rt_truthy(a);
+        st[sp - 1] = t ? PYREL_FALSE : PYREL_TRUE;
+        break;
+      }
+      case VOP_BITNOT: st[sp - 1] = rt_bitnot(st[sp - 1]); break;
+      case VOP_DIV: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        st[sp++] = rt_div(a, b);
+        break;
+      }
+      case VOP_MOD: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        st[sp++] = rt_mod(a, b);
+        break;
+      }
+      case VOP_POW: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        st[sp++] = rt_pow(a, b);
+        break;
+      }
+      case VOP_FLOORDIV: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        st[sp++] = rt_floordiv(a, b);
+        break;
+      }
+      case VOP_IN: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        st[sp++] = rt_contains(a, b);
+        break;
+      }
+      case VOP_BITOR: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u)
+          st[sp++] = V_FROM_INT((((int64_t)a) >> 2) | (((int64_t)b) >> 2));
+        else st[sp++] = rt_bitor(a, b);
+        break;
+      }
+      case VOP_BITXOR: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u)
+          st[sp++] = V_FROM_INT((((int64_t)a) >> 2) ^ (((int64_t)b) >> 2));
+        else st[sp++] = rt_bitxor(a, b);
+        break;
+      }
+      case VOP_BITAND: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u)
+          st[sp++] = V_FROM_INT((((int64_t)a) >> 2) & (((int64_t)b) >> 2));
+        else st[sp++] = rt_bitand(a, b);
+        break;
+      }
+      case VOP_SHL: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u)
+          st[sp++] = V_FROM_INT((((int64_t)a) >> 2) << (((int64_t)b) >> 2));
+        else st[sp++] = rt_shl(a, b);
+        break;
+      }
+      case VOP_SHR: {
+        Value b = st[--sp];
+        Value a = st[--sp];
+        if ((a & 3u) == 1u && (b & 3u) == 1u)
+          st[sp++] = V_FROM_INT((((int64_t)a) >> 2) >> (((int64_t)b) >> 2));
+        else st[sp++] = rt_shr(a, b);
+        break;
+      }
+      case VOP_JMP: ip = in.a; break;
+      case VOP_JF: {
+        Value v = st[--sp];
+        int t;
+        if (v == PYREL_FALSE || v == PYREL_NONE) t = 0;
+        else if ((v & 3u) == 1u) t = (((int64_t)v) >> 2) != 0;
+        else t = rt_truthy(v);
+        if (!t) ip = in.a;
+        break;
+      }
+      case VOP_JT: {
+        Value v = st[--sp];
+        int t;
+        if (v == PYREL_FALSE || v == PYREL_NONE) t = 0;
+        else if ((v & 3u) == 1u) t = (((int64_t)v) >> 2) != 0;
+        else t = rt_truthy(v);
+        if (t) ip = in.a;
+        break;
+      }
+      case VOP_POP: sp--; break;
+      case VOP_DUP: st[sp] = st[sp - 1]; sp++; break;
       case VOP_CALL: {
         int argc = in.a;
-        Value fn = frame.stack[frame.sp - 1 - argc];
-        Value *args = frame.stack + frame.sp - argc;
-        Value r = rt_call(fn, args, argc);
-        frame.sp -= argc + 1;
-        frame.stack[frame.sp++] = r;
+        int fb = sp - 1 - argc;
+        Value fn = st[fb];
+        if (V_IS_OBJ(fn) && ((Obj *)(uintptr_t)fn)->type == OBJ_VMFUNC) {
+          VMFuncObj *vf = (VMFuncObj *)(uintptr_t)fn;
+          if (s->nframes >= VM_FRAME_LIMIT)
+            rt_fatal("recursion limit exceeded (%d nested calls)", VM_FRAME_LIMIT);
+          rt_enter_call();
+          int nl = vf->nslots > 0 ? vf->nslots : 1;
+          f->ip = ip;
+          if (fb + nl + 16 > s->cap) stack_need(s, fb + nl + 16);
+          st = s->stack;
+          for (int i = 0; i < argc; i++) st[fb + i] = st[fb + 1 + i];
+          for (int i = argc; i < nl; i++) st[fb + i] = PYREL_NONE;
+          sp = fb + nl;
+          Act *nf = frame_need(s);
+          nf->chunk = (Chunk *)vf->chunk;
+          nf->ip = 0;
+          nf->base = fb;
+          nf->nlocals = nl;
+          nf->held = 1;
+          frames = s->frames;
+          f = &frames[s->nframes - 1];
+          chunk = f->chunk;
+          code = chunk->code;
+          consts = chunk->consts;
+          ip = 0;
+          base = fb;
+          break;
+        }
+        Value r = rt_call(fn, st + sp - argc, argc);
+        sp -= argc + 1;
+        st = s->stack;
+        st[sp++] = r;
         break;
       }
       case VOP_INDEX: {
-        Value idx = frame.stack[--frame.sp];
-        Value base = frame.stack[--frame.sp];
-        frame.stack[frame.sp++] = rt_index(base, idx);
+        Value idx = st[--sp];
+        Value basev = st[--sp];
+        st[sp++] = rt_index(basev, idx);
         break;
       }
       case VOP_SETITEM: {
-        Value v = frame.stack[--frame.sp];
-        Value idx = frame.stack[--frame.sp];
-        Value base = frame.stack[--frame.sp];
-        rt_setitem(base, idx, v);
+        Value v = st[--sp];
+        Value idx = st[--sp];
+        Value basev = st[--sp];
+        rt_setitem(basev, idx, v);
         break;
       }
       case VOP_GETATTR: {
-        Value base = frame.stack[--frame.sp];
-        char *name = rt_to_cstr(c->consts[in.a]);
-        frame.stack[frame.sp++] = rt_getattr(base, name);
-        free(name);
+        Value basev = st[--sp];
+        st[sp++] = rt_getattr(basev, const_cstr(consts[in.a]));
         break;
       }
       case VOP_SETATTR: {
-        Value v = frame.stack[--frame.sp];
-        Value base = frame.stack[--frame.sp];
-        char *name = rt_to_cstr(c->consts[in.a]);
-        rt_setattr(base, name, v);
-        free(name);
+        Value v = st[--sp];
+        Value basev = st[--sp];
+        rt_setattr(basev, const_cstr(consts[in.a]), v);
         break;
       }
       case VOP_LIST: {
         int n = in.a;
-        Value *items = frame.stack + frame.sp - n;
-        Value r = rt_list(items, n);
-        frame.sp -= n;
-        frame.stack[frame.sp++] = r;
+        Value r = rt_list(st + sp - n, n);
+        sp -= n;
+        st = s->stack;
+        st[sp++] = r;
         break;
       }
       case VOP_DICT: {
         int n = in.a * 2;
-        Value *pairs = frame.stack + frame.sp - n;
-        Value r = rt_dict_pairs(pairs, in.a);
-        frame.sp -= n;
-        frame.stack[frame.sp++] = r;
+        Value r = rt_dict_pairs(st + sp - n, in.a);
+        sp -= n;
+        st = s->stack;
+        st[sp++] = r;
         break;
       }
       case VOP_SLICE: {
-        Value end = frame.stack[--frame.sp];
-        Value start = frame.stack[--frame.sp];
-        Value base = frame.stack[--frame.sp];
-        frame.stack[frame.sp++] = rt_slice(base, start, end);
+        Value end = st[--sp];
+        Value start = st[--sp];
+        Value basev = st[--sp];
+        st[sp++] = rt_slice(basev, start, end);
         break;
       }
-      case VOP_ITER:
-        frame.stack[frame.sp - 1] = rt_iter(frame.stack[frame.sp - 1]);
-        break;
-      case VOP_NEXT: {
-        Value v = rt_iter_next(frame.stack[frame.sp - 1]);
-        frame.stack[frame.sp++] = v;
-        break;
-      }
+      case VOP_ITER: st[sp - 1] = rt_iter(st[sp - 1]); break;
+      case VOP_NEXT: st[sp] = rt_iter_next(st[sp - 1]); sp++; break;
       case VOP_RETURN: {
-        Value result = frame.stack[frame.sp - 1];
-        rt_pop_root();
-        free(frame.stack);
-        return result;
+        Value r = st[sp - 1];
+        if (f->held) rt_leave_call();
+        s->nframes--;
+        s->sp = base;
+        sp = base;
+        if (s->nframes == 0) {
+          s->sp = 0;
+          return r;
+        }
+        frames = s->frames;
+        f = &frames[s->nframes - 1];
+        chunk = f->chunk;
+        code = chunk->code;
+        consts = chunk->consts;
+        ip = f->ip;
+        base = f->base;
+        st = s->stack;
+        st[sp++] = r;
+        break;
       }
     }
+    s->sp = sp;
+    if (sp + 24 > s->cap) {
+      stack_need(s, sp + 24);
+      st = s->stack;
+    }
   }
-  rt_pop_root();
-  free(frame.stack);
-  return K_NONE;
+}
+
+static Value vm_call(Value fn, Value *args, int n) {
+  VMFuncObj *vf = (VMFuncObj *)(uintptr_t)fn;
+  VMState s;
+  memset(&s, 0, sizeof(s));
+  int nl = vf->nslots > 0 ? vf->nslots : 1;
+  stack_need(&s, nl + 32);
+  for (int i = 0; i < nl; i++) s.stack[i] = i < n ? args[i] : PYREL_NONE;
+  s.sp = nl;
+  Act *f = frame_need(&s);
+  f->chunk = (Chunk *)vf->chunk;
+  f->ip = 0;
+  f->base = 0;
+  f->nlocals = nl;
+  f->held = 0;
+  rt_enter_call();
+  Value r = vm_exec(&s);
+  rt_leave_call();
+  free(s.frames);
+  free(s.stack);
+  return r;
 }
 
 void vm_install(void) {
@@ -580,10 +837,20 @@ Value vm_program(Program *p) {
   Chunk *main_chunk = new_chunk();
   compile_block(main_chunk, p->body);
   emit(main_chunk, VOP_NONE, 0);
-  Value *locals = xcalloc(1, sizeof(Value));
-  rt_push_root(locals, 1);
-  Value result = run_chunk(main_chunk, locals, 1);
-  rt_pop_root();
-  free(locals);
+  emit(main_chunk, VOP_RETURN, 0);
+  VMState s;
+  memset(&s, 0, sizeof(s));
+  stack_need(&s, 64);
+  s.stack[0] = PYREL_NONE;
+  s.sp = 1;
+  Act *f = frame_need(&s);
+  f->chunk = main_chunk;
+  f->ip = 0;
+  f->base = 0;
+  f->nlocals = 1;
+  f->held = 0;
+  Value result = vm_exec(&s);
+  free(s.frames);
+  free(s.stack);
   return result;
 }

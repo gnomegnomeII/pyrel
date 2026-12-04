@@ -1,0 +1,10 @@
+assert(type(os_cwd()) == "str")
+assert(len(os_cwd()) > 0)
+assert(len(os_list_dir(".")) > 0)
+assert(type(os_getenv("PATH")) == "str" or os_getenv("PATH") == None)
+path = "pyrel_os_test.txt"
+os_system("echo hello > " + path)
+assert("hello" in read_file(path))
+assert(os_remove(path))
+assert(not file_exists(path))
+print("os ok")

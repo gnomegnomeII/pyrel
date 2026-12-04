@@ -1,0 +1,408 @@
+import rtypes as t
+import rcoerce as co
+import rvec as v
+import rattr as at
+
+def ss_match(nms, key):
+    if nms == None:
+        return -1
+    i = 0
+    nv = t.vec(nms)
+    while i < len(nv):
+        if nv[i] == key:
+            return i
+        i = i + 1
+    return -1
+
+def ss_positions(n, idx):
+    if t.is_null(idx):
+        out = []
+        i = 0
+        while i < n:
+            out.append(i)
+            i = i + 1
+        return out
+    if type(idx) == "dict" and "t" in idx:
+        if idx["t"] == "missing":
+            out = []
+            i = 0
+            while i < n:
+                out.append(i)
+                i = i + 1
+            return out
+    if t.is_err(idx):
+        return idx
+    if t.is_list(idx):
+        return t.err("invalid subscript type 'list'")
+    vidx = t.vec(idx)
+    if t.is_chr(idx):
+        nms = None
+        return vidx
+    if t.is_lgl(idx):
+        out = []
+        i = 0
+        while i < n:
+            e = co.to_lgl_elem(vidx[i % len(vidx)])
+            if t.is_na(e):
+                out.append(t.na())
+            elif e == 1:
+                out.append(i)
+            i = i + 1
+        return out
+    nums = co.double_list(idx)
+    hasneg = False
+    haspos = False
+    i = 0
+    while i < len(nums):
+        e = nums[i]
+        if not t.is_na(e):
+            if e < 0.0:
+                hasneg = True
+            if e > 0.0:
+                haspos = True
+        i = i + 1
+    if hasneg and haspos:
+        return t.err("can't mix positive and negative subscripts")
+    if hasneg:
+        drop = []
+        i = 0
+        while i < len(nums):
+            e = nums[i]
+            if not t.is_na(e):
+                p = int(-e) - 1
+                if p >= 0 and p < n:
+                    drop.append(p)
+            i = i + 1
+        out = []
+        j = 0
+        while j < n:
+            keep = True
+            k = 0
+            while k < len(drop):
+                if drop[k] == j:
+                    keep = False
+                k = k + 1
+            if keep:
+                out.append(j)
+            j = j + 1
+        return out
+    out = []
+    i = 0
+    while i < len(nums):
+        e = nums[i]
+        if t.is_na(e):
+            out.append(t.na())
+        elif e == 0.0:
+            i = i + 1
+        else:
+            p = int(e) - 1
+            if p < 0 or p >= n:
+                out.append(t.na())
+            else:
+                out.append(p)
+        i = i + 1
+    return out
+
+def ss_pick_elem(vals, p, pad):
+    if t.is_na(p):
+        return pad
+    if p < 0 or p >= len(vals):
+        return pad
+    return vals[p]
+
+def ss_pad_for(x):
+    if t.is_list(x):
+        return t.null()
+    return t.na()
+
+def ss_get(x, idx, drop):
+    if t.is_err(x):
+        return x
+    if t.is_null(x):
+        return t.null()
+    if t.is_clos(x) or t.is_builtin(x) or t.is_env(x):
+        return t.err("object of this type is not subsettable")
+    d = at.at_dim(x)
+    if d != None and not t.is_list(x):
+        dv = t.vec(d)
+        if len(dv) == 2:
+            return ss_get_matrix(x, idx, drop)
+    n = t.length_of(x)
+    positions = ss_positions(n, idx)
+    if t.is_err(positions):
+        return positions
+    vals = t.vec(x)
+    out = []
+    pad = ss_pad_for(x)
+    nms = t.names_of(x)
+    outnames = []
+    have_names = False
+    if nms != None:
+        have_names = True
+    i = 0
+    while i < len(positions):
+        p = positions[i]
+        if t.is_chr(idx):
+            key = positions[i]
+            atpos = ss_match(nms, key)
+            if atpos < 0:
+                out.append(pad)
+            else:
+                out.append(vals[atpos])
+                outnames.append(key)
+        else:
+            out.append(ss_pick_elem(vals, p, pad))
+            if have_names and not t.is_na(p):
+                if p >= 0 and p < len(t.vec(nms)):
+                    outnames.append(t.vec(nms)[p])
+                else:
+                    outnames.append("")
+            elif have_names:
+                outnames.append("")
+        i = i + 1
+    if t.is_list(x):
+        res = t.listv(out)
+    else:
+        res = t.atomic(t.tag(x), out, {})
+    if t.is_chr(idx):
+        res = t.attr_put(res, "names", t.chr(outnames))
+    elif have_names:
+        res = t.attr_put(res, "names", t.chr(outnames))
+    return res
+
+def ss_get_matrix(x, idx, drop):
+    d = t.vec(at.at_dim(x))
+    nr = int(d[0])
+    nc = int(d[1])
+    vals = t.vec(x)
+    if len(idx) == 1:
+        positions = ss_positions(nr * nc, idx[0])
+        if t.is_err(positions):
+            return positions
+        out = []
+        i = 0
+        while i < len(positions):
+            out.append(ss_pick_elem(vals, positions[i], ss_pad_for(x)))
+            i = i + 1
+        if t.is_list(x):
+            return t.listv(out)
+        return t.atomic(t.tag(x), out, {})
+    if len(idx) < 2:
+        return t.err("incorrect number of dimensions")
+    rp = ss_positions(nr, idx[0])
+    if t.is_err(rp):
+        return rp
+    cp = ss_positions(nc, idx[1])
+    if t.is_err(cp):
+        return cp
+    out = []
+    i = 0
+    while i < len(rp):
+        j = 0
+        while j < len(cp):
+            r = rp[i]
+            c = cp[j]
+            if t.is_na(r) or t.is_na(c):
+                out.append(ss_pad_for(x))
+            else:
+                out.append(vals[int(r) + int(c) * nr])
+            j = j + 1
+        i = i + 1
+    if t.is_list(x):
+        res = t.listv(out)
+    else:
+        res = t.atomic(t.tag(x), out, {})
+    if drop:
+        if len(rp) == 1 and len(cp) == 1:
+            if len(out) > 0:
+                if t.is_list(x):
+                    return out[0]
+                return t.atomic(t.tag(x), [out[0]], {})
+            return ss_pad_for(x)
+        if len(rp) == 1:
+            res = t.atomic(t.tag(x), out, {})
+            dn = at.at_dimnames(x)
+            if dn != None:
+                dnl = t.vec(dn)
+                if len(dnl) > 1:
+                    res = t.attr_put(res, "names", dnl[1])
+            return res
+        if len(cp) == 1:
+            res = t.atomic(t.tag(x), out, {})
+            dn = at.at_dimnames(x)
+            if dn != None:
+                dnl = t.vec(dn)
+                if len(dnl) > 0:
+                    res = t.attr_put(res, "names", dnl[0])
+            return res
+    res = t.attr_put(res, "dim", t.intv([len(rp), len(cp)]))
+    return res
+
+def ss_get2(x, idx):
+    if t.is_err(x):
+        return x
+    if t.is_null(x):
+        return t.null()
+    n = t.length_of(x)
+    vals = t.vec(x)
+    if t.is_chr(idx):
+        key = t.vec(idx)[0]
+        atpos = ss_match(t.names_of(x), key)
+        if atpos < 0:
+            return t.null()
+        if t.is_list(x):
+            return vals[atpos]
+        return t.atomic(t.tag(x), [vals[atpos]], {})
+    positions = ss_positions(n, idx)
+    if t.is_err(positions):
+        return positions
+    pl = positions
+    if len(pl) == 0:
+        return t.null()
+    p = pl[0]
+    if t.is_na(p):
+        return ss_pad_for(x)
+    if p < 0 or p >= len(vals):
+        return t.err("subscript out of bounds")
+    if t.is_list(x):
+        return vals[p]
+    return t.atomic(t.tag(x), [vals[p]], {})
+
+def ss_dollar(x, name):
+    if t.is_err(x):
+        return x
+    if t.is_list(x):
+        atpos = ss_match(t.names_of(x), name)
+        if atpos < 0:
+            return t.null()
+        return t.vec(x)[atpos]
+    if t.is_env(x):
+        return env_get_local(x, name)
+    return t.err("$ operator is invalid for atomic vectors")
+
+def env_get_local(e, name):
+    nv = e["names"]
+    i = 0
+    while i < len(nv):
+        if nv[i] == name:
+            return e["vals"][name]
+        i = i + 1
+    return t.null()
+
+def ss_assign_vec(x, idx, value, is_list):
+    n = t.length_of(x)
+    vals = v.v_copy(t.vec(x))
+    positions = ss_positions(n, idx)
+    if t.is_err(positions):
+        return positions
+    newvals = t.vec(value)
+    if t.is_null(value):
+        newvals = []
+    pad = ss_pad_for(x)
+    if t.is_null(value):
+        pad = t.na()
+        if is_list:
+            pad = t.null()
+    maxp = n - 1
+    i = 0
+    while i < len(positions):
+        p = positions[i]
+        if not t.is_na(p):
+            if p > maxp:
+                maxp = p
+        i = i + 1
+    while len(vals) <= maxp:
+        vals.append(pad)
+    i = 0
+    k = 0
+    while i < len(positions):
+        p = positions[i]
+        if not t.is_na(p):
+            if len(newvals) > 0:
+                vals[int(p)] = newvals[k % len(newvals)]
+                k = k + 1
+        i = i + 1
+    if is_list:
+        res = t.listv(vals)
+    else:
+        res = t.atomic(t.tag(x), vals, t.att(x))
+    nms = t.names_of(x)
+    if nms != None:
+        nl = v.v_copy(t.vec(nms))
+        while len(nl) < len(vals):
+            nl.append("")
+        res = t.attr_put(res, "names", t.chr(nl))
+    return res
+
+def ss_assign2(x, idx, value):
+    n = t.length_of(x)
+    vals = v.v_copy(t.vec(x))
+    if t.is_chr(idx):
+        key = t.vec(idx)[0]
+        atpos = ss_match(t.names_of(x), key)
+        if atpos < 0:
+            atpos = n
+            nms = t.names_of(x)
+            if nms == None:
+                nl = []
+                i = 0
+                while i < n:
+                    nl.append("")
+                    i = i + 1
+                nl.append(key)
+            else:
+                nl = v.v_copy(t.vec(nms))
+                nl.append(key)
+            vals.append(value)
+            res = t.atomic(t.tag(x), vals, t.att(x))
+            if t.is_list(x):
+                res = t.listv(vals)
+            return t.attr_put(res, "names", t.chr(nl))
+        vals[atpos] = value
+        res = t.atomic(t.tag(x), vals, t.att(x))
+        if t.is_list(x):
+            res = t.listv(vals)
+        return res
+    positions = ss_positions(n, idx)
+    if t.is_err(positions):
+        return positions
+    if len(positions) == 0:
+        return x
+    p = positions[0]
+    if t.is_na(p):
+        return t.err("invalid subscript")
+    while len(vals) <= int(p):
+        if t.is_list(x):
+            vals.append(t.null())
+        else:
+            vals.append(t.na())
+    vals[int(p)] = value
+    if t.is_list(x):
+        return t.listv(vals)
+    return t.atomic(t.tag(x), vals, t.att(x))
+
+def ss_dollar_assign(x, name, value):
+    if not t.is_list(x):
+        return t.err("$ operator is invalid for atomic vectors")
+    vals = v.v_copy(t.vec(x))
+    nms = t.names_of(x)
+    nl = []
+    if nms != None:
+        nl = v.v_copy(t.vec(nms))
+    atpos = ss_match(nms, name)
+    if atpos < 0:
+        vals.append(value)
+        nl.append(name)
+    else:
+        vals[atpos] = value
+    res = t.listv(vals)
+    return t.attr_put(res, "names", t.chr(nl))
+
+def ss_env_assign(e, name, value):
+    nv = e["names"]
+    if name in e["vals"]:
+        e["vals"][name] = value
+        return t.null()
+    nv.append(name)
+    e["vals"][name] = value
+    return t.null()

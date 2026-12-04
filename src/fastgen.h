@@ -1,5 +1,5 @@
-#ifndef K_FASTGEN_H
-#define K_FASTGEN_H
+#ifndef PYREL_FASTGEN_H
+#define PYREL_FASTGEN_H
 
 #include "codegen.h"
 

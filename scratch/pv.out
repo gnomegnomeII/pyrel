@@ -1,0 +1,7 @@
+map ok 38
+filter len 5
+reduce 500500
+workers 6
+seq 108240
+par 108240
+MATCH

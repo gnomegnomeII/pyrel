@@ -1,0 +1,18 @@
+import sys
+import time
+
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+def main():
+    n = len(sys.argv) + 31
+    t0 = time.nanos()
+    r = fib(n)
+    t1 = time.nanos()
+    print(n)
+    print(r)
+    print(t1 - t0)
+
+main()

@@ -1,0 +1,2635 @@
+import math
+import rtypes as t
+import rvec as v
+import rcoerce as co
+import rchar as ch
+import rprint as pr
+import rarith as ar
+import rrelop as rl
+import rattr as at
+import rsubset as ss
+import rseq as sq
+import rbuiltin as rb
+import rnum as rn
+import rnmath as nm
+import rgram as g
+
+STATE = {"g": t.newenv(None), "dots": [], "warn": 0}
+
+MISSING = {"t": "missing"}
+NOHIT = {"t": "nohit"}
+
+def ev_reset():
+    STATE["g"] = t.newenv(None)
+
+def ev_global():
+    return STATE["g"]
+
+def ev_put(env, name, val):
+    if name in env["vals"]:
+        env["vals"][name] = val
+        return val
+    env["names"].append(name)
+    env["vals"][name] = val
+    return val
+
+def ev_find(env, name):
+    e = env
+    while e != None:
+        if name in e["vals"]:
+            return e
+        e = e["parent"]
+    return None
+
+def ev_get(env, name):
+    e = ev_find(env, name)
+    if e == None:
+        return t.err("object '" + name + "' not found")
+    return e["vals"][name]
+
+def ev_defined(env, name):
+    return ev_find(env, name) != None
+
+def ev_ret(v):
+    return {"t": "retval", "v": v}
+
+def ev_brk():
+    return {"t": "brk"}
+
+def ev_nxt():
+    return {"t": "nxt"}
+
+def ev_is_signal(x):
+    k = x["t"]
+    if k == "retval":
+        return True
+    if k == "brk":
+        return True
+    return k == "nxt"
+
+def ev_symname(node):
+    if type(node) != "dict":
+        return ""
+    if not ("k" in node):
+        return ""
+    if node["k"] == "sym":
+        return node["s"]
+    if node["k"] == "op":
+        return node["o"]
+    return ""
+
+def ev_eval(x, env):
+    if type(x) != "dict":
+        return t.err("cannot evaluate value")
+    if not ("kc" in x):
+        return x
+    c = x["kc"]
+    if c == 7:
+        return ev_call(x, env)
+    if c == 4:
+        return ev_get(env, x["s"])
+    if c == 1:
+        return t.num([x["v"]])
+    if c == 2:
+        return t.intv([int(x["v"])])
+    if c == 3:
+        return t.chr([x["v"]])
+    if c == 8:
+        return ev_body(x, env)
+    if c == 9:
+        return ev_if(x, env)
+    if c == 10:
+        return ev_for(x, env)
+    if c == 11:
+        return ev_while(x, env)
+    if c == 12:
+        return ev_repeat(x, env)
+    if c == 16:
+        return {"t": "clos", "f": x["f"], "d": x["d"], "b": x["b"], "e": env}
+    if c == 15:
+        if x["v"] == None:
+            return ev_ret(t.null())
+        return ev_ret(ev_eval(x["v"], env))
+    if c == 5:
+        return ev_const(x["s"])
+    if c == 6:
+        return MISSING
+    if c == 13:
+        return ev_brk()
+    if c == 14:
+        return ev_nxt()
+    if c == 17:
+        return t.chr([x["o"]])
+    return t.err("cannot evaluate node")
+
+def ev_const(s):
+    if s == "TRUE":
+        return t.lgl([1])
+    if s == "FALSE":
+        return t.lgl([0])
+    if s == "NULL":
+        return t.null()
+    if s == "NA":
+        return t.na()
+    if s == "NaN":
+        return t.num([float("nan")])
+    if s == "Inf":
+        return t.num([float("inf")])
+    if s == "-Inf":
+        return t.num([float("-inf")])
+    return t.null()
+
+def ev_body(node, env):
+    if node["k"] != "blk":
+        return ev_eval(node, env)
+    out = t.null()
+    i = 0
+    while i < len(node["b"]):
+        out = ev_eval(node["b"][i], env)
+        if ev_is_signal(out):
+            return out
+        if out["t"] == "err":
+            return out
+        i = i + 1
+    return out
+
+def ev_if(node, env):
+    c = ev_eval(node["c"], env)
+    if t.is_err(c):
+        return c
+    if t.is_true(c):
+        return ev_eval(node["t"], env)
+    if node["e"] == None:
+        return t.null()
+    return ev_eval(node["e"], env)
+
+def ev_for(node, env):
+    seqv = ev_eval(node["q"], env)
+    if t.is_err(seqv):
+        return seqv
+    vals = t.vec(seqv)
+    islist = t.is_list(seqv)
+    stag = ""
+    if not islist:
+        stag = seqv["t"]
+    i = 0
+    while i < len(vals):
+        one = vals[i]
+        if not islist:
+            one = {"t": stag, "v": [vals[i]], "a": {}}
+        ev_put(env, node["s"], one)
+        r = ev_body(node["b"], env)
+        if r["t"] == "brk":
+            return t.null()
+        if r["t"] == "retval":
+            return r
+        if r["t"] == "err":
+            return r
+        i = i + 1
+    return t.null()
+
+def ev_while(node, env):
+    i = 0
+    while i < 100000000:
+        c = ev_eval(node["c"], env)
+        if t.is_err(c):
+            return c
+        if not t.is_true(c):
+            return t.null()
+        r = ev_body(node["b"], env)
+        if r["t"] == "brk":
+            return t.null()
+        if r["t"] == "retval":
+            return r
+        if r["t"] == "err":
+            return r
+        i = i + 1
+    return t.err("while loop exceeded iteration limit")
+
+def ev_repeat(node, env):
+    i = 0
+    while i < 100000000:
+        r = ev_body(node["b"], env)
+        if r["t"] == "brk":
+            return t.null()
+        if r["t"] == "retval":
+            return r
+        if r["t"] == "err":
+            return r
+        i = i + 1
+    return t.err("repeat loop exceeded iteration limit")
+
+def ev_call(node, env):
+    fnnode = node["fn"]
+    args = node["a"]
+    nms = node["n"]
+    sp = -1
+    if "sp" in node:
+        sp = node["sp"]
+    else:
+        sp = t.sp_of(fnnode)
+        node["sp"] = sp
+    if sp == 0:
+        fn = ev_eval(fnnode, env)
+        if fn["t"] == "err":
+            return t.err("could not find function \"" + ev_call_name(fnnode) + "\"")
+        argv = []
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a["kc"] == 6:
+                argv.append(MISSING)
+            else:
+                ev = ev_eval(a, env)
+                if ev["t"] == "err":
+                    return ev
+                argv.append(ev)
+            i = i + 1
+        if fn["t"] == "builtin":
+            return ev_builtin(fn["n"], argv, nms, env, node)
+        if fn["t"] == "clos":
+            return ev_apply(fn, argv, nms)
+        return t.err("attempt to apply non-function")
+    if sp == 1:
+        v = ev_eval(args[1], env)
+        if type(v) == "dict":
+            if v["t"] == "err":
+                return v
+            tg = args[0]
+            if type(tg) == "dict":
+                if tg["k"] == "sym":
+                    return ev_put(env, tg["s"], v)
+                if tg["k"] == "str":
+                    return ev_put(env, tg["v"], v)
+        return ev_assign_node(args[0], v, env)
+    if sp == 2:
+        return ev_superassign(args[0], ev_eval(args[1], env), env)
+    if sp == 3:
+        return ev_assign_node(args[1], ev_eval(args[0], env), env)
+    if sp == 4:
+        return ev_superassign(args[1], ev_eval(args[0], env), env)
+    if sp == 5:
+        return args[0]
+    if sp == 6:
+        return args[0]
+    if sp == 7:
+        return t.lgl([0])
+    if sp == 8:
+        a = ev_eval(args[0], env)
+        if t.is_err(a):
+            return a
+        if not t.is_true(a):
+            return a
+        return ev_eval(args[1], env)
+    if sp == 9:
+        a = ev_eval(args[0], env)
+        if t.is_err(a):
+            return a
+        if t.is_true(a):
+            return a
+        return ev_eval(args[1], env)
+    if sp == 10:
+        return ev_formula(node)
+    if sp == 11:
+        benv = t.newenv(env)
+        return ev_body(args[0], benv)
+    if sp == 12:
+        return t.null()
+    return ev_call_general(node, fnnode, args, nms, env)
+
+def ev_call_general(node, fnnode, args, nms, env):
+    fn = ev_eval(fnnode, env)
+    if fn["t"] == "err":
+        return t.err("could not find function \"" + ev_call_name(fnnode) + "\"")
+    argv = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a["kc"] == 6:
+            argv.append(MISSING)
+        else:
+            ev = ev_eval(a, env)
+            if ev["t"] == "err":
+                return ev
+            argv.append(ev)
+        i = i + 1
+    if fn["t"] == "builtin":
+        return ev_builtin(fn["n"], argv, nms, env, node)
+    if fn["t"] == "clos":
+        return ev_apply(fn, argv, nms)
+    return t.err("attempt to apply non-function")
+
+def ev_call_name(fnnode):
+    if type(fnnode) == "dict" and "k" in fnnode:
+        if fnnode["k"] == "sym":
+            return fnnode["s"]
+        if fnnode["k"] == "str":
+            return fnnode["v"]
+    return "anonymous"
+
+def ev_formula(node):
+    return {"t": "formula", "l": node["a"][0], "r": node["a"][1], "e": STATE["g"]}
+
+def ev_apply(cl, argv, nms):
+    fnames = cl["f"]
+    defs = cl["d"]
+    benv = t.newenv(cl["e"])
+    used = []
+    i = 0
+    while i < len(argv):
+        used.append(False)
+        i = i + 1
+    dots_at = -1
+    i = 0
+    while i < len(fnames):
+        if fnames[i] == "...":
+            dots_at = i
+        i = i + 1
+    i = 0
+    while i < len(fnames):
+        nm0 = fnames[i]
+        if nm0 == "...":
+            i = i + 1
+        else:
+            found = -1
+            j = 0
+            while j < len(argv):
+                if not used[j]:
+                    myname = ""
+                    if j < len(nms):
+                        myname = nms[j]
+                    if myname == nm0 and myname != "":
+                        found = j
+                        j = len(argv)
+                j = j + 1
+            if found >= 0:
+                ev_put(benv, nm0, argv[found])
+                used[found] = True
+            else:
+                j = 0
+                while j < len(argv):
+                    if not used[j]:
+                        myname = ""
+                        if j < len(nms):
+                            myname = nms[j]
+                        if myname == "":
+                            found = j
+                            j = len(argv)
+                    j = j + 1
+                if found >= 0:
+                    ev_put(benv, nm0, argv[found])
+                    used[found] = True
+                elif defs[i] != None:
+                    dv = ev_eval(defs[i], benv)
+                    if dv["t"] == "err":
+                        return dv
+                    ev_put(benv, nm0, dv)
+                else:
+                    return t.err("argument \"" + nm0 + "\" is missing, with no default")
+        i = i + 1
+    if dots_at >= 0:
+        dl = []
+        dn = []
+        j = 0
+        while j < len(argv):
+            if not used[j]:
+                dl.append(argv[j])
+                if j < len(nms):
+                    dn.append(nms[j])
+                else:
+                    dn.append("")
+            j = j + 1
+        if len(dl) > 0:
+            dots = t.listv(dl)
+            dots = t.attr_put(dots, "names", t.chr(dn))
+            ev_put(benv, "...", dots)
+    else:
+        j = 0
+        while j < len(argv):
+            if not used[j]:
+                myname = ""
+                if j < len(nms):
+                    myname = nms[j]
+                if myname != "":
+                    return t.err("unused argument (" + myname + " = ...)")
+                return t.err("unused argument")
+            j = j + 1
+    res = ev_body(cl["b"], benv)
+    if res["t"] == "retval":
+        return res["v"]
+    if res["t"] == "brk" or res["t"] == "nxt":
+        return t.null()
+    return res
+
+def ev_assign_node(target, value, env):
+    if t.is_err(value):
+        return value
+    if target["k"] == "sym":
+        ev_put(env, target["s"], value)
+        return value
+    if target["k"] == "str":
+        ev_put(env, target["v"], value)
+        return value
+    if target["k"] == "call":
+        return ev_replace(target, value, env)
+    return t.err("invalid assignment target")
+
+def ev_superassign(target, value, env):
+    if t.is_err(value):
+        return value
+    if target["k"] != "sym":
+        return ev_assign_node(target, value, env)
+    e = env
+    while True:
+        if target["s"] in e["vals"]:
+            e["vals"][target["s"]] = value
+            return value
+        if e["parent"] == None:
+            ev_put(e, target["s"], value)
+            return value
+        e = e["parent"]
+
+def ev_replace(target, value, env):
+    fname = ev_symname(target["fn"])
+    args = target["a"]
+    nms = target["n"]
+    if fname == "[" or fname == "[[":
+        base = args[0]
+        obj = ev_eval(base, env)
+        if t.is_err(obj):
+            return obj
+        idxs = []
+        i = 1
+        while i < len(args):
+            a = args[i]
+            if a["k"] == "missing":
+                idxs.append(MISSING)
+            else:
+                ev = ev_eval(a, env)
+                if ev["t"] == "err":
+                    return ev
+                idxs.append(ev)
+            i = i + 1
+        if fname == "[":
+            newv = ev_assign_subset(obj, idxs, value)
+        else:
+            if len(idxs) == 0:
+                return t.err("invalid subscript")
+            newv = ss.ss_assign2(obj, idxs[0], value)
+        if t.is_err(newv):
+            return newv
+        return ev_assign_node(base, newv, env)
+    if fname == "$" or fname == "@":
+        base = args[0]
+        obj = ev_eval(base, env)
+        if t.is_err(obj):
+            return obj
+        key = ev_name_arg(args[1])
+        if obj["t"] == "env":
+            ev_put(obj, key, value)
+            return value
+        newv = ss.ss_dollar_assign(obj, key, value)
+        if t.is_err(newv):
+            return newv
+        return ev_assign_node(base, newv, env)
+    if fname == "names":
+        base = args[0]
+        obj = ev_eval(base, env)
+        newv = rb.rb_set_names(obj, value)
+        return ev_assign_node(base, newv, env)
+    if fname == "dim":
+        base = args[0]
+        obj = ev_eval(base, env)
+        newv = t.attr_put(obj, "dim", value)
+        return ev_assign_node(base, newv, env)
+    if fname == "dimnames":
+        base = args[0]
+        obj = ev_eval(base, env)
+        newv = t.attr_put(obj, "dimnames", value)
+        return ev_assign_node(base, newv, env)
+    if fname == "class":
+        base = args[0]
+        obj = ev_eval(base, env)
+        newv = t.attr_put(obj, "class", value)
+        return ev_assign_node(base, newv, env)
+    if fname == "levels":
+        base = args[0]
+        obj = ev_eval(base, env)
+        newv = t.attr_put(obj, "levels", value)
+        return ev_assign_node(base, newv, env)
+    if fname == "attr":
+        base = args[0]
+        obj = ev_eval(base, env)
+        key = ev_name_arg(args[1])
+        newv = t.attr_put(obj, key, value)
+        return ev_assign_node(base, newv, env)
+    if fname == "body":
+        base = args[0]
+        obj = ev_eval(base, env)
+        if obj["t"] == "clos":
+            obj["b"] = value
+            return value
+        return t.err("body<- requires a function")
+    return t.err("invalid replacement function")
+
+def ev_name_arg(a):
+    if type(a) == "dict" and "k" in a:
+        if a["k"] == "str":
+            return a["v"]
+        if a["k"] == "sym":
+            return a["s"]
+    r = ev_eval(a, STATE["g"])
+    return co.to_chr_elem(t.vec(r)[0])
+
+def ev_assign_subset(obj, idxs, value):
+    if len(idxs) == 0:
+        return value
+    if len(idxs) == 1:
+        return ss.ss_assign_vec(obj, idxs[0], value, t.is_list(obj))
+    d = at.at_dim(obj)
+    if d == None:
+        return ss.ss_assign_vec(obj, idxs[0], value, t.is_list(obj))
+    dv = t.vec(d)
+    nr = int(dv[0])
+    nc = int(dv[1])
+    rp = ss.ss_positions(nr, idxs[0])
+    if t.is_err(rp):
+        return rp
+    cp = ss.ss_positions(nc, idxs[1])
+    if t.is_err(cp):
+        return cp
+    vals = v.v_copy(t.vec(obj))
+    newvals = t.vec(value)
+    k = 0
+    i = 0
+    while i < len(rp):
+        j = 0
+        while j < len(cp):
+            p = rp[i]
+            q = cp[j]
+            if not t.is_na(p) and not t.is_na(q):
+                pos = int(p) + int(q) * nr
+                while len(vals) <= pos:
+                    vals.append(t.na())
+                if len(newvals) > 0:
+                    vals[pos] = newvals[k % len(newvals)]
+                    k = k + 1
+            j = j + 1
+        i = i + 1
+    res = t.atomic(t.tag(obj), vals, t.att(obj))
+    return res
+
+def ev_builtin(name, argv, nms, env, node):
+    r = ev_bi_ops(name, argv, nms, env)
+    if r != NOHIT:
+        return r
+    r = ev_bi_math(name, argv, nms, env)
+    if r != NOHIT:
+        return r
+    r = ev_bi_stats(name, argv, nms, env)
+    if r != NOHIT:
+        return r
+    r = ev_bi_string(name, argv, nms, env)
+    if r != NOHIT:
+        return r
+    r = ev_bi_apply(name, argv, nms, env, node)
+    if r != NOHIT:
+        return r
+    r = ev_bi_env(name, argv, nms, env)
+    if r != NOHIT:
+        return r
+    r = ev_bi_misc(name, argv, nms, env)
+    if r != NOHIT:
+        return r
+    return NOHIT
+
+def ev_bi_ops(name, argv, nms, env):
+    if name == "+":
+        if len(argv) == 1:
+            return argv[0]
+        if len(argv) < 2:
+            return t.err("operator needs two arguments")
+        return ar.ar_bin("+", argv[0], argv[1])
+    if name == "-":
+        if len(argv) == 1:
+            return ar.ar_neg(argv[0])
+        if len(argv) < 2:
+            return t.err("operator needs two arguments")
+        return ar.ar_bin("-", argv[0], argv[1])
+    if name == "*":
+        return ar.ar_bin("*", argv[0], argv[1])
+    if name == "/":
+        return ar.ar_bin("/", argv[0], argv[1])
+    if name == "^":
+        return ar.ar_bin("^", argv[0], argv[1])
+    if name == "%%":
+        return ar.ar_bin("%%", argv[0], argv[1])
+    if name == "%/%":
+        return ar.ar_bin("%/%", argv[0], argv[1])
+    if name == "%*%":
+        return rn.ev_matrix_mul(argv[0], argv[1])
+    if name == "%o%":
+        return rn.ev_outer("*", argv[0], argv[1])
+    if name == "%x%":
+        return rn.ev_outer("*", argv[0], argv[1])
+    if name == "%in%":
+        return rb.rb_in(argv[0], argv[1])
+    if name == ":":
+        return sq.sq_colon(argv[0], argv[1])
+    if name == "==" or name == "!=" or name == "<" or name == "<=" or name == ">" or name == ">=":
+        return rl.rl_bin(name, argv[0], argv[1])
+    if name == "&":
+        return rl.rl_and(argv[0], argv[1])
+    if name == "|":
+        return rl.rl_or(argv[0], argv[1])
+    if name == "xor":
+        return rl.rl_xor(argv[0], argv[1])
+    if name == "!":
+        return rl.rl_not(argv[0])
+    if name == "[":
+        return ev_subset2(argv, nms, False)
+    if name == "[[":
+        return ev_subset2(argv, nms, True)
+    if name == "$":
+        return ev_dollar(argv)
+    if name == "@":
+        return ev_dollar(argv)
+    if name == "is.na":
+        return rb.rb_is_na(argv[0])
+    if name == "is.nan":
+        return rb.rb_is_nan(argv[0])
+    if name == "is.finite":
+        return rb.rb_is_finite(argv[0])
+    if name == "is.infinite":
+        return rb.rb_is_infinite(argv[0])
+    return NOHIT
+
+def ev_subset2(argv, nms, dbl):
+    if len(argv) == 0:
+        return t.null()
+    x = argv[0]
+    if len(argv) == 1:
+        return x
+    idxs = []
+    i = 1
+    while i < len(argv):
+        idxs.append(argv[i])
+        i = i + 1
+    if dbl:
+        if len(idxs) == 0:
+            return x
+        return ss.ss_get2(x, idxs[0])
+    if len(idxs) == 1:
+        return ss.ss_get(x, idxs[0], True)
+    return ss.ss_get(x, idxs, True)
+
+def ev_dollar(argv):
+    if len(argv) < 2:
+        return t.null()
+    x = argv[0]
+    nmv = co.to_chr_elem(t.vec(argv[1])[0])
+    if x["t"] == "env":
+        if nmv in x["vals"]:
+            return x["vals"][nmv]
+        return t.null()
+    return ss.ss_dollar(x, nmv)
+
+def ev_bi_math(name, argv, nms, env):
+    if name == "sqrt":
+        return rb.rb_sqrt(argv[0])
+    if name == "exp":
+        return rb.rb_exp(argv[0])
+    if name == "log":
+        if len(argv) > 1:
+            return rn.ev_log_base(argv[0], argv[1])
+        return rb.rb_log(argv[0], None)
+    if name == "log2":
+        return rb.rb_log2(argv[0])
+    if name == "log10":
+        return rb.rb_log10(argv[0])
+    if name == "log1p":
+        return rb.rb_map1(argv[0], ev_log1p)
+    if name == "expm1":
+        return rb.rb_map1(argv[0], ev_expm1)
+    if name == "sin":
+        return rb.rb_sin(argv[0])
+    if name == "cos":
+        return rb.rb_cos(argv[0])
+    if name == "tan":
+        return rb.rb_tan(argv[0])
+    if name == "asin":
+        return rb.rb_asin(argv[0])
+    if name == "acos":
+        return rb.rb_acos(argv[0])
+    if name == "atan":
+        return rb.rb_atan(argv[0])
+    if name == "atan2":
+        return rb.rb_atan2(argv[0], argv[1])
+    if name == "sinh":
+        return rb.rb_sinh(argv[0])
+    if name == "cosh":
+        return rb.rb_cosh(argv[0])
+    if name == "tanh":
+        return rb.rb_tanh(argv[0])
+    if name == "abs":
+        return rb.rb_abs(argv[0])
+    if name == "floor":
+        return rb.rb_floor(argv[0])
+    if name == "ceiling":
+        return rb.rb_ceiling(argv[0])
+    if name == "trunc":
+        return rb.rb_trunc(argv[0])
+    if name == "round":
+        d = 0
+        if len(argv) > 1:
+            d = int(co.to_double(t.vec(argv[1])[0]))
+        return rb.rb_round_d(argv[0], d)
+    if name == "signif":
+        d = 6
+        if len(argv) > 1:
+            d = int(co.to_double(t.vec(argv[1])[0]))
+        return rb.rb_signif(argv[0], d)
+    if name == "sign":
+        return rb.rb_map1(argv[0], nm.nm_sign)
+    if name == "gamma":
+        return rb.rb_gamma(argv[0])
+    if name == "lgamma":
+        return rb.rb_lgamma(argv[0])
+    if name == "digamma":
+        return rb.rb_digamma(argv[0])
+    if name == "trigamma":
+        return rb.rb_trigamma(argv[0])
+    if name == "factorial":
+        return rb.rb_map1(argv[0], nm.nm_factorial)
+    if name == "lfactorial":
+        return rb.rb_map1(argv[0], ev_lfact)
+    if name == "choose":
+        n0 = ev_num0(argv, 0)
+        k0 = ev_num0(argv, 1)
+        if n0 == None or k0 == None:
+            return t.err("choose requires two arguments")
+        return t.num([nm.nm_choose(n0, k0)])
+    if name == "lchoose":
+        n0 = ev_num0(argv, 0)
+        k0 = ev_num0(argv, 1)
+        if n0 == None or k0 == None:
+            return t.err("lchoose requires two arguments")
+        return t.num([nm.nm_lgamma(n0 + 1.0) - nm.nm_lgamma(k0 + 1.0) - nm.nm_lgamma(n0 - k0 + 1.0)])
+    if name == "beta":
+        return rb.rb_map2(argv[0], argv[1], nm.nm_beta)
+    if name == "lbeta":
+        return rb.rb_map2(argv[0], argv[1], nm.nm_lbeta)
+    if name == "cumsum":
+        return ar.ar_cumsum(argv[0])
+    if name == "cumprod":
+        return ar.ar_cumprod(argv[0])
+    if name == "cummax":
+        return ev_cummax(argv[0], True)
+    if name == "cummin":
+        return ev_cummax(argv[0], False)
+    if name == "sum":
+        return ar.ar_sum(argv[0], ev_fflag(argv, nms, "na.rm", 1, False))
+    if name == "prod":
+        return ar.ar_prod(argv[0], ev_fflag(argv, nms, "na.rm", 1, False))
+    if name == "mean":
+        return ar.ar_mean(argv[0], ev_fflag(argv, nms, "na.rm", 1, False))
+    if name == "var":
+        return ev_var(argv[0], ev_fflag(argv, nms, "na.rm", 1, False))
+    if name == "sd":
+        r = ev_var(argv[0], ev_fflag(argv, nms, "na.rm", 1, False))
+        if t.is_err(r):
+            return r
+        return t.num([math.sqrt(co.to_double(t.vec(r)[0]))])
+    if name == "median":
+        narm = ev_fflag(argv, nms, "na.rm", 1, False)
+        if narm:
+            return t.num([ev_median(t.vec(argv[0]))])
+        return t.num([ev_median(t.vec(argv[0]))])
+    if name == "colSums":
+        return ev_colsums(argv[0], False)
+    if name == "rowSums":
+        return ev_colsums(argv[0], True)
+    if name == "colMeans":
+        return ev_colmeans(argv[0], False)
+    if name == "rowMeans":
+        return ev_colmeans(argv[0], True)
+    if name == "min":
+        return ev_minmax(argv, nms, False)
+    if name == "max":
+        return ev_minmax(argv, nms, True)
+    if name == "range":
+        return rb.rb_range(argv[0], ev_fflag(argv, nms, "na.rm", 1, False))
+    if name == "pmax":
+        return ev_pminmax(argv[0], argv[1], True)
+    if name == "pmin":
+        return ev_pminmax(argv[0], argv[1], False)
+    if name == "diff":
+        lag = 1
+        if len(argv) > 1:
+            lag = int(co.to_double(t.vec(argv[1])[0]))
+        return ar.ar_diff(argv[0], lag)
+    if name == "is.na":
+        return rb.rb_is_na(argv[0])
+    return NOHIT
+
+def ev_log1p(a):
+    return nm.nm_log(1.0 + a)
+
+def ev_expm1(a):
+    return nm.nm_exp(a) - 1.0
+
+def ev_lfact(a):
+    return nm.nm_lgamma(a + 1.0)
+
+def ev_cummax(x, want_max):
+    vals = t.vec(x)
+    out = []
+    best = None
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+            best = None
+        else:
+            d = co.to_double(e)
+            if best == None:
+                best = d
+            elif want_max:
+                if d > best:
+                    best = d
+            else:
+                if d < best:
+                    best = d
+            out.append(best)
+        i = i + 1
+    return t.atomic("num", out, t.att(x))
+
+def ev_minmax(argv, nms, want_max):
+    narm = ev_fflag(argv, nms, "na.rm", 9, False)
+    vals = []
+    i = 0
+    while i < len(argv):
+        nmv = ""
+        if i < len(nms):
+            nmv = nms[i]
+        if nmv == "na.rm":
+            i = i + 1
+        else:
+            vals.append(argv[i])
+            i = i + 1
+    if len(vals) == 0:
+        return t.err("no arguments to min or max")
+    if len(vals) == 1:
+        if want_max:
+            return ar.ar_minmax(vals[0], narm, True)
+        return ar.ar_minmax(vals[0], narm, False)
+    best = None
+    seen_na = False
+    i = 0
+    while i < len(vals):
+        x = vals[i]
+        if t.is_list(x):
+            j = 0
+            xv = t.vec(x)
+            while j < len(xv):
+                best = ev_min_step(best, xv[j], want_max, narm)
+                if best == NOHIT:
+                    seen_na = True
+                    best = None
+                j = j + 1
+        else:
+            xv = t.vec(x)
+            j = 0
+            while j < len(xv):
+                best = ev_min_step(best, xv[j], want_max, narm)
+                if best == NOHIT:
+                    seen_na = True
+                    best = None
+                j = j + 1
+        i = i + 1
+    if seen_na:
+        return t.na()
+    if best == None:
+        return ar.ar_minmax(t.num([]), narm, want_max)
+    return t.num([best])
+
+def ev_min_step(best, e, want_max, narm):
+    if t.is_na(e):
+        if narm:
+            return best
+        return NOHIT
+    d = co.to_double(e)
+    if d != d:
+        if narm:
+            return best
+        return NOHIT
+    if best == None:
+        return d
+    if want_max:
+        if d > best:
+            return d
+        return best
+    if d < best:
+        return d
+    return best
+
+def ev_pminmax(a, b, want_max):
+    va = t.vec(a)
+    vb = t.vec(b)
+    n = len(va)
+    if len(vb) > n:
+        n = len(vb)
+    out = []
+    i = 0
+    while i < n:
+        x = va[i % len(va)]
+        y = vb[i % len(vb)]
+        if t.is_na(x) or t.is_na(y):
+            out.append(t.na())
+        else:
+            dx = co.to_double(x)
+            dy = co.to_double(y)
+            if want_max:
+                if dx > dy:
+                    out.append(dx)
+                else:
+                    out.append(dy)
+            else:
+                if dx < dy:
+                    out.append(dx)
+                else:
+                    out.append(dy)
+        i = i + 1
+    return t.num(out)
+
+def ev_bi_stats(name, argv, nms, env):
+    if name == "set.seed":
+        seed = ev_num0(argv, 0)
+        if seed == None:
+            seed = 1.0
+        nm.nm_set_seed(int(seed))
+        return t.null()
+    if name == "runif":
+        n = 1
+        if len(argv) > 0:
+            n = ev_int0(argv, 0)
+        lo = ev_fnum(argv, nms, "min", 1, 0.0)
+        hi = ev_fnum(argv, nms, "max", 2, 1.0)
+        out = []
+        i = 0
+        while i < n:
+            out.append(lo + (hi - lo) * nm.nm_runif())
+            i = i + 1
+        return t.num(out)
+    if name == "rnorm":
+        n = 1
+        if len(argv) > 0:
+            n = ev_int0(argv, 0)
+        mu = ev_fnum(argv, nms, "mean", 1, 0.0)
+        sd = ev_fnum(argv, nms, "sd", 2, 1.0)
+        out = []
+        i = 0
+        while i < n:
+            out.append(nm.nm_rnorm(mu, sd))
+            i = i + 1
+        return t.num(out)
+    if name == "rbinom":
+        n = ev_int0(argv, 0)
+        size = ev_fnum(argv, nms, "size", 1, 1.0)
+        prob = ev_fnum(argv, nms, "prob", 2, 0.5)
+        out = []
+        i = 0
+        while i < n:
+            out.append(nm.nm_rbinom(size, prob))
+            i = i + 1
+        return t.num(out)
+    if name == "rpois":
+        n = ev_int0(argv, 0)
+        lam = ev_fnum(argv, nms, "lambda", 1, 1.0)
+        out = []
+        i = 0
+        while i < n:
+            out.append(nm.nm_rpois(lam))
+            i = i + 1
+        return t.num(out)
+    if name == "rexp":
+        n = ev_int0(argv, 0)
+        rate = ev_fnum(argv, nms, "rate", 1, 1.0)
+        out = []
+        i = 0
+        while i < n:
+            out.append(nm.nm_rexp(rate))
+            i = i + 1
+        return t.num(out)
+    if name == "rgamma":
+        n = ev_int0(argv, 0)
+        shape = ev_fnum(argv, nms, "shape", 1, 1.0)
+        rate = ev_fnum(argv, nms, "rate", 2, 1.0)
+        out = []
+        i = 0
+        while i < n:
+            out.append(nm.nm_rgamma(shape, 1.0 / rate))
+            i = i + 1
+        return t.num(out)
+    if name == "sample":
+        return ev_sample(argv, nms)
+    if name == "sample.int":
+        return ev_sample(argv, nms)
+    if len(name) >= 2:
+        c0 = name[0]
+        if c0 == "d" or c0 == "p" or c0 == "q":
+            root = ch.c_sub(name, 1, len(name))
+            r = ev_dist_call(root, c0, argv, nms)
+            if r != NOHIT:
+                return r
+    return NOHIT
+
+def ev_sample(argv, nms):
+    x = argv[0]
+    vals = t.vec(x)
+    n = len(vals)
+    size = n
+    if len(argv) > 1:
+        size = ev_int0(argv, 1)
+    replace = ev_fflag(argv, nms, "replace", 1, False)
+    out = []
+    used = []
+    i = 0
+    while i < n:
+        used.append(False)
+        i = i + 1
+    k = 0
+    while k < size:
+        pick = int(nm.nm_runif() * float(n))
+        if pick >= n:
+            pick = n - 1
+        tries = 0
+        while used[pick] and not replace and tries < n * 4:
+            pick = int(nm.nm_runif() * float(n))
+            if pick >= n:
+                pick = n - 1
+            tries = tries + 1
+        if len(vals) > 0:
+            out.append(vals[pick])
+        used[pick] = True
+        k = k + 1
+    res = t.atomic(t.tag(x), out, {})
+    if size == 1:
+        return res
+    return res
+
+def ev_dist_call(root, kind, argv, nms):
+    x = None
+    if len(argv) > 0:
+        x = argv[0]
+    lower = ev_fflag(argv, nms, "lower.tail", 90, True)
+    logp = ev_fflag(argv, nms, "log.p", 91, False)
+    if kind == "d":
+        logp = ev_fflag(argv, nms, "log", 92, False)
+    a = 0.0
+    b = 0.0
+    c = 0.0
+    if root == "norm":
+        a = ev_fnum(argv, nms, "mean", 1, 0.0)
+        b = ev_fnum(argv, nms, "sd", 2, 1.0)
+    elif root == "unif":
+        a = ev_fnum(argv, nms, "min", 1, 0.0)
+        b = ev_fnum(argv, nms, "max", 2, 1.0)
+    elif root == "binom":
+        a = ev_fnum(argv, nms, "size", 1, 1.0)
+        b = ev_fnum(argv, nms, "prob", 2, 0.5)
+    elif root == "pois":
+        a = ev_fnum(argv, nms, "lambda", 1, 1.0)
+    elif root == "exp":
+        a = ev_fnum(argv, nms, "rate", 1, 1.0)
+    elif root == "gamma":
+        a = ev_fnum(argv, nms, "shape", 1, 1.0)
+        b = ev_fnum(argv, nms, "rate", 2, 1.0)
+        if ev_named(argv, nms, "scale"):
+            b = 1.0 / ev_fnum(argv, nms, "scale", 2, 1.0)
+    elif root == "beta":
+        a = ev_fnum(argv, nms, "shape1", 1, 1.0)
+        b = ev_fnum(argv, nms, "shape2", 2, 1.0)
+    elif root == "t":
+        a = ev_fnum(argv, nms, "df", 1, 1.0)
+    elif root == "chisq":
+        a = ev_fnum(argv, nms, "df", 1, 1.0)
+    elif root == "f":
+        a = ev_fnum(argv, nms, "df1", 1, 1.0)
+        b = ev_fnum(argv, nms, "df2", 2, 1.0)
+    elif root == "geom":
+        a = ev_fnum(argv, nms, "prob", 1, 1.0)
+    elif root == "nbinom":
+        a = ev_fnum(argv, nms, "size", 1, 1.0)
+        b = ev_fnum(argv, nms, "prob", 2, 0.5)
+    elif root == "hyper":
+        a = ev_fnum(argv, nms, "m", 1, 1.0)
+        b = ev_fnum(argv, nms, "n", 2, 1.0)
+        c = ev_fnum(argv, nms, "k", 3, 1.0)
+    elif root == "weibull":
+        a = ev_fnum(argv, nms, "shape", 1, 1.0)
+        b = ev_fnum(argv, nms, "scale", 2, 1.0)
+    elif root == "lnorm":
+        a = ev_fnum(argv, nms, "meanlog", 1, 0.0)
+        b = ev_fnum(argv, nms, "sdlog", 2, 1.0)
+    elif root == "logis":
+        a = ev_fnum(argv, nms, "location", 1, 0.0)
+        b = ev_fnum(argv, nms, "scale", 2, 1.0)
+    elif root == "cauchy":
+        a = ev_fnum(argv, nms, "location", 1, 0.0)
+        b = ev_fnum(argv, nms, "scale", 2, 1.0)
+    else:
+        return NOHIT
+    if x == None:
+        return t.err("argument \"" + root + "\" is missing")
+    return ev_dist_vec(root, kind, x, a, b, c, lower, logp)
+
+def ev_named(argv, nms, key):
+    i = 0
+    while i < len(argv):
+        if i < len(nms):
+            if nms[i] == key:
+                return True
+        i = i + 1
+    return False
+
+def ev_dist_vec(root, kind, x, a, b, c, lower, logp):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+        else:
+            out.append(ev_dist_elem(root, kind, co.to_double(e), a, b, c, lower, logp))
+        i = i + 1
+    return t.atomic("num", out, t.att(x))
+
+def ev_log_of(r):
+    if r <= 0.0:
+        return float("-inf")
+    return nm.nm_log(r)
+
+def ev_dist_elem(root, kind, x, a, b, c, lower, logp):
+    if kind == "d":
+        if root == "norm":
+            return nm.nm_dnorm(x, a, b, logp)
+        if root == "unif":
+            return nm.nm_dunif(x, a, b, logp)
+        if root == "binom":
+            return nm.nm_dbinom(x, a, b, logp)
+        if root == "pois":
+            return nm.nm_dpois(x, a, logp)
+        if root == "exp":
+            return nm.nm_dexp(x, a, logp)
+        if root == "gamma":
+            return nm.nm_dgamma(x, a, b, logp)
+        if root == "beta":
+            return nm.nm_dbeta(x, a, b, logp)
+        if root == "t":
+            return nm.nm_dt(x, a, logp)
+        if root == "chisq":
+            return nm.nm_dchisq(x, a, logp)
+        if root == "f":
+            return nm.nm_df(x, a, b, logp)
+        if root == "geom":
+            return nm.nm_dgeom(x, a, logp)
+        if root == "nbinom":
+            return nm.nm_dnbinom(x, a, b, logp)
+        if root == "hyper":
+            return nm.nm_dhyper(x, a, b, c, logp)
+        if root == "weibull":
+            return nm.nm_dweibull(x, a, b, logp)
+        if root == "lnorm":
+            return nm.nm_dlnorm(x, a, b, logp)
+        if root == "logis":
+            return nm.nm_dlogis(x, a, b, logp)
+        if root == "cauchy":
+            return nm.nm_dcauchy(x, a, b, logp)
+        return float("nan")
+    if kind == "p":
+        r = ev_dist_prob(root, x, a, b, c)
+        if not lower:
+            r = 1.0 - r
+        if logp:
+            return ev_log_of(r)
+        return r
+    if kind == "q":
+        q = x
+        if logp:
+            q = nm.nm_exp(q)
+        if not lower:
+            q = 1.0 - q
+        return ev_dist_quant(root, q, a, b, c)
+    return float("nan")
+
+def ev_dist_prob(root, x, a, b, c):
+    if root == "norm":
+        return nm.nm_pnorm(x, a, b)
+    if root == "unif":
+        return nm.nm_punif(x, a, b)
+    if root == "binom":
+        return nm.nm_pbinom(x, a, b)
+    if root == "pois":
+        return nm.nm_ppois(x, a)
+    if root == "exp":
+        return nm.nm_pexp(x, a)
+    if root == "gamma":
+        return nm.nm_pgamma(a, x * b, True)
+    if root == "beta":
+        return nm.nm_pbeta(x, a, b)
+    if root == "t":
+        return nm.nm_pt(x, a)
+    if root == "chisq":
+        return nm.nm_pgamma(a / 2.0, x / 2.0, True)
+    if root == "f":
+        return nm.nm_pf(x, a, b)
+    if root == "geom":
+        return nm.nm_pgeom(x, a)
+    if root == "nbinom":
+        return nm.nm_pnbinom(x, a, b)
+    if root == "hyper":
+        return nm.nm_phyper(x, a, b, c)
+    if root == "weibull":
+        return nm.nm_pweibull(x, a, b)
+    if root == "lnorm":
+        return nm.nm_plnorm(x, a, b)
+    if root == "logis":
+        return nm.nm_plogis(x, a, b)
+    if root == "cauchy":
+        return nm.nm_pcauchy(x, a, b)
+    return float("nan")
+
+def ev_dist_quant(root, p, a, b, c):
+    if root == "norm":
+        return nm.nm_qnorm(p, a, b)
+    if root == "unif":
+        return nm.nm_qunif(p, a, b)
+    if root == "binom":
+        return nm.nm_qbinom(p, a, b)
+    if root == "pois":
+        return nm.nm_qpois(p, a)
+    if root == "exp":
+        return nm.nm_qexp(p, a)
+    if root == "gamma":
+        return nm.nm_qgamma(p, a, True) / b
+    if root == "beta":
+        return nm.nm_qbeta(p, a, b)
+    if root == "t":
+        return nm.nm_qt(p, a)
+    if root == "chisq":
+        return 2.0 * nm.nm_qgamma(p, a / 2.0, True)
+    if root == "f":
+        return nm.nm_qf(p, a, b)
+    if root == "geom":
+        return nm.nm_qgeom(p, a)
+    if root == "nbinom":
+        return nm.nm_qnbinom(p, a, b)
+    if root == "hyper":
+        return nm.nm_qhyper(p, a, b, c)
+    if root == "weibull":
+        return nm.nm_qweibull(p, a, b)
+    if root == "lnorm":
+        return nm.nm_exp(nm.nm_qnorm(p, a, b))
+    if root == "logis":
+        return nm.nm_qlogis(p, a, b)
+    if root == "cauchy":
+        return nm.nm_qcauchy(p, a, b)
+    return float("nan")
+
+def ev_bi_string(name, argv, nms, env):
+    if name == "paste":
+        return rb.rb_paste(argv, nms)
+    if name == "paste0":
+        nn = []
+        a2 = []
+        i = 0
+        while i < len(argv):
+            a2.append(argv[i])
+            nn.append("")
+            i = i + 1
+        a2.append(t.chr([""]))
+        nn.append("sep")
+        return rb.rb_paste(a2, nn)
+    if name == "sprintf":
+        return rb.rb_sprintf(argv[0], ev_rest(argv, 1))
+    if name == "nchar":
+        return rb.rb_nchar(argv[0])
+    if name == "toupper":
+        return ev_vecstr_map(argv[0], ch.c_upper)
+    if name == "tolower":
+        return ev_vecstr_map(argv[0], ch.c_lower)
+    if name == "trimws":
+        return ev_vecstr_map(argv[0], ch.c_trim)
+    if name == "substr" or name == "substring":
+        start = ev_int0(argv, 1)
+        stopv = ev_int0(argv, 2)
+        return ev_substr_vec(argv[0], start, stopv)
+    if name == "strsplit":
+        sepv = " "
+        if len(argv) > 1:
+            sepv = co.to_chr_elem(t.vec(argv[1])[0])
+        return ev_strsplit(argv[0], sepv)
+    if name == "grep" or name == "grepl":
+        pat = co.to_chr_elem(t.vec(argv[0])[0])
+        x = argv[1]
+        return ev_grep(pat, x, name == "grepl")
+    if name == "sub" or name == "gsub":
+        pat = co.to_chr_elem(t.vec(argv[0])[0])
+        rep = co.to_chr_elem(t.vec(argv[1])[0])
+        x = argv[2]
+        return ev_replace_vec(x, pat, rep, name == "gsub")
+    if name == "format":
+        return ev_format_vec(argv[0])
+    if name == "formatC":
+        return ev_format_vec(argv[0])
+    if name == "noquote":
+        return argv[0]
+    return NOHIT
+
+def ev_rest(argv, start):
+    out = []
+    i = start
+    while i < len(argv):
+        out.append(argv[i])
+        i = i + 1
+    return out
+
+def ev_substr_vec(x, start, stopv):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+        else:
+            s = co.to_chr_elem(e)
+            a = start - 1
+            b = stopv
+            if a < 0:
+                a = 0
+            if b > len(s):
+                b = len(s)
+            out.append(ch.c_sub(s, a, b))
+        i = i + 1
+    return t.chr(out)
+
+def ev_strsplit(x, sepv):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+        else:
+            out.append(t.chr(ch.c_split(co.to_chr_elem(e), sepv)))
+        i = i + 1
+    return t.listv(out)
+
+def ev_grep(pat, x, want_lgl):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        hit = False
+        if not t.is_na(e):
+            hit = ch.c_contains(co.to_chr_elem(e), pat)
+        if want_lgl:
+            if hit:
+                out.append(1)
+            else:
+                out.append(0)
+        else:
+            if hit:
+                out.append(i + 1)
+        i = i + 1
+    if want_lgl:
+        return t.lgl(out)
+    return t.intv(out)
+
+def ev_replace_vec(x, pat, rep, allv):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+        else:
+            s = co.to_chr_elem(e)
+            if allv:
+                out.append(ch.c_replace_all(s, pat, rep))
+            else:
+                out.append(ch.c_replace_first(s, pat, rep))
+        i = i + 1
+    return t.chr(out)
+
+def ev_format_vec(x):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append("NA")
+        else:
+            out.append(co.to_chr_elem(e))
+        i = i + 1
+    return t.chr(out)
+
+def ev_call_value(fn, argv, nms):
+    if fn["t"] == "builtin":
+        r = ev_builtin(fn["n"], argv, nms, STATE["g"], None)
+        if r == NOHIT:
+            return t.err("could not find function \"" + fn["n"] + "\"")
+        return r
+    if fn["t"] == "clos":
+        return ev_apply(fn, argv, nms)
+    return t.err("attempt to apply non-function")
+
+def ev_dots_after(argv, nms, first):
+    dots = []
+    dn = []
+    i = first
+    while i < len(argv):
+        dots.append(argv[i])
+        if i < len(nms):
+            dn.append(nms[i])
+        else:
+            dn.append("")
+        i = i + 1
+    return [dots, dn]
+
+def ev_call_with(fn, a, dots, dn):
+    args = []
+    args.append(a)
+    names = []
+    names.append("")
+    i = 0
+    while i < len(dots):
+        args.append(dots[i])
+        if i < len(dn):
+            names.append(dn[i])
+        else:
+            names.append("")
+        i = i + 1
+    return ev_call_value(fn, args, names)
+
+def ev_wrap_elem(x, e):
+    if t.is_list(x):
+        return e
+    return t.atomic(t.tag(x), [e], {})
+
+def ev_bi_apply(name, argv, nms, env, node):
+    if name == "lapply" or name == "sapply" or name == "vapply":
+        x = argv[0]
+        fn = argv[1]
+        d = ev_dots_after(argv, nms, 2)
+        vals = t.vec(x)
+        out = []
+        i = 0
+        while i < len(vals):
+            out.append(ev_call_with(fn, ev_wrap_elem(x, vals[i]), d[0], d[1]))
+            i = i + 1
+        if name == "lapply":
+            res = t.listv(out)
+            nmv = t.names_of(x)
+            if nmv != None:
+                res = t.attr_put(res, "names", nmv)
+            return res
+        if name == "vapply":
+            return ev_simplify(out, True)
+        return ev_simplify(out, False)
+    if name == "apply":
+        return ev_apply_matrix(argv, nms, env)
+    if name == "mapply" or name == "Map":
+        return ev_mapply(argv, nms, name == "Map")
+    if name == "Reduce":
+        return ev_reduce(argv, nms)
+    if name == "Filter":
+        return ev_filter(argv, nms)
+    if name == "do.call":
+        if len(argv) < 2:
+            return t.err("do.call requires a function and a list")
+        fn = argv[0]
+        lst = argv[1]
+        args = t.vec(lst)
+        dn = []
+        nmv = t.names_of(lst)
+        if nmv != None:
+            nl = t.vec(nmv)
+            i = 0
+            while i < len(nl):
+                dn.append(str(nl[i]))
+                i = i + 1
+        else:
+            i = 0
+            while i < len(args):
+                dn.append("")
+                i = i + 1
+        if len(argv) > 2:
+            d2 = ev_dots_after(argv, nms, 2)
+            i = 0
+            while i < len(d2[0]):
+                args.append(d2[0][i])
+                dn.append(d2[1][i])
+                i = i + 1
+        return ev_call_value(fn, args, dn)
+    if name == "eval" or name == "evalq":
+        if len(argv) == 0:
+            return t.null()
+        target = env
+        if len(argv) > 1:
+            ev0 = argv[1]
+            if ev0["t"] == "env":
+                target = ev0
+            elif ev0["t"] == "list":
+                target = t.newenv(env)
+                nmv = t.names_of(ev0)
+                vv = t.vec(ev0)
+                i = 0
+                while i < len(vv):
+                    key = ""
+                    if nmv != None:
+                        key = co.to_chr_elem(t.vec(nmv)[i])
+                    if key != "":
+                        ev_put(target, key, vv[i])
+                    i = i + 1
+        return ev_eval_expr(argv[0], target)
+    if name == "parse":
+        txt = ""
+        if len(argv) > 0:
+            tv = t.vec(argv[0])
+            parts = []
+            i = 0
+            while i < len(tv):
+                parts.append(co.to_chr_elem(tv[i]))
+                i = i + 1
+            txt = ch.c_join(parts, "\n")
+        blk = g.pg_parse(txt)
+        return t.listv(blk["b"])
+    if name == "deparse":
+        return ev_deparse_vec(argv[0])
+    if name == "source":
+        return ev_source(ev_str0(argv, 0), env)
+    if name == "sys.source":
+        return ev_source(ev_str0(argv, 0), env)
+    return NOHIT
+
+def ev_eval_expr(x, env):
+    if x["t"] == "list":
+        vals = t.vec(x)
+        out = t.null()
+        i = 0
+        while i < len(vals):
+            out = ev_eval(vals[i], env)
+            if out["t"] == "err":
+                return out
+            i = i + 1
+        return out
+    return ev_eval(x, env)
+
+def ev_deparse_vec(x):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        out.append(pr.pr_deparse(vals[i]))
+        i = i + 1
+    return t.chr(out)
+
+def ev_source(path, env):
+    if path == "":
+        return t.err("source: file name is empty")
+    if not file_exists(path):
+        return t.err("cannot open file '" + path + "': No such file or directory")
+    txt = read_file(path)
+    blk = g.pg_parse(txt)
+    target = STATE["g"]
+    if env["t"] == "env":
+        target = env
+    out = t.null()
+    i = 0
+    while i < len(blk["b"]):
+        out = ev_eval(blk["b"][i], target)
+        if out["t"] == "err":
+            return out
+        i = i + 1
+    return out
+
+def ev_simplify(out, strict):
+    n = len(out)
+    if n == 0:
+        return t.listv([])
+    first = out[0]
+    if first["t"] == "err":
+        return first
+    t0 = t.tag(first)
+    simple = t0 == "num" or t0 == "int" or t0 == "lgl" or t0 == "chr"
+    if simple:
+        allone = True
+        i = 0
+        while i < n:
+            if t.length_of(out[i]) != 1:
+                allone = False
+            i = i + 1
+        if allone:
+            vals = []
+            i = 0
+            while i < n:
+                vals.append(t.vec(out[i])[0])
+                i = i + 1
+            res = t.atomic(t0, vals, {})
+            if not strict:
+                if t0 == "lgl":
+                    return res
+            return res
+        lensame = True
+        l0 = t.length_of(first)
+        i = 0
+        while i < n:
+            if t.length_of(out[i]) != l0:
+                lensame = False
+            i = i + 1
+        if lensame:
+            vals = []
+            i = 0
+            while i < n:
+                j = 0
+                vv = t.vec(out[i])
+                while j < len(vv):
+                    vals.append(vv[j])
+                    j = j + 1
+                i = i + 1
+            res = t.atomic(t0, vals, {})
+            return t.attr_put(res, "dim", t.intv([l0, n]))
+    return t.listv(out)
+
+def ev_apply_matrix(argv, nms, env):
+    x = argv[0]
+    margin = argv[1]
+    fn = argv[2]
+    d = ev_dots_after(argv, nms, 3)
+    d0 = t.vec(at.at_dim(x))
+    if x["t"] != "num" and x["t"] != "int" and x["t"] != "lgl":
+        return t.err("apply requires a matrix")
+    if len(d0) != 2:
+        return t.err("dim(X) must have a positive length")
+    nr = int(d0[0])
+    nc = int(d0[1])
+    vals = t.vec(x)
+    mg = co.to_double(t.vec(margin)[0])
+    out = []
+    if mg == 1.0:
+        i = 0
+        while i < nr:
+            row = []
+            j = 0
+            while j < nc:
+                row.append(vals[i + j * nr])
+                j = j + 1
+            out.append(ev_call_with(fn, t.atomic(t.tag(x), row, {}), d[0], d[1]))
+            i = i + 1
+    elif mg == 2.0:
+        j = 0
+        while j < nc:
+            col = []
+            i = 0
+            while i < nr:
+                col.append(vals[i + j * nr])
+                i = i + 1
+            out.append(ev_call_with(fn, t.atomic(t.tag(x), col, {}), d[0], d[1]))
+            j = j + 1
+    else:
+        allv = []
+        i = 0
+        while i < len(vals):
+            allv.append(vals[i])
+            i = i + 1
+        out.append(ev_call_with(fn, t.atomic(t.tag(x), allv, {}), d[0], d[1]))
+    return ev_simplify(out, False)
+
+def ev_mapply(argv, nms, simplify):
+    if len(argv) < 1:
+        return t.null()
+    fn = argv[0]
+    vecs = []
+    i = 1
+    while i < len(argv):
+        nmv = ""
+        if i < len(nms):
+            nmv = nms[i]
+        if nmv == "SIMPLIFY" or nmv == "MoreArgs" or nmv == "USE.NAMES":
+            i = i + 1
+        else:
+            vecs.append(argv[i])
+            i = i + 1
+    n = 1
+    i = 0
+    while i < len(vecs):
+        l = t.length_of(vecs[i])
+        if l > n:
+            n = l
+        i = i + 1
+    out = []
+    k = 0
+    while k < n:
+        args = []
+        i = 0
+        while i < len(vecs):
+            vv = t.vec(vecs[i])
+            if len(vv) > 0:
+                args.append(ev_wrap_elem(vecs[i], vv[k % len(vv)]))
+            i = i + 1
+        out.append(ev_call_value(fn, args, ev_blank_names(len(args))))
+        k = k + 1
+    if simplify:
+        return t.listv(out)
+    return ev_simplify(out, False)
+
+def ev_blank_names(n):
+    out = []
+    i = 0
+    while i < n:
+        out.append("")
+        i = i + 1
+    return out
+
+def ev_reduce(argv, nms):
+    fn = argv[0]
+    x = argv[1]
+    vals = t.vec(x)
+    acc = None
+    start = 0
+    if len(argv) > 2:
+        if not ev_is_named(nms, 2, "init"):
+            acc = argv[2]
+            start = 0
+    if acc == None:
+        if len(vals) == 0:
+            return t.null()
+        acc = vals[0]
+        start = 1
+    i = start
+    while i < len(vals):
+        acc = ev_call_value(fn, [acc, vals[i]], ["", ""])
+        if acc["t"] == "err":
+            return acc
+        i = i + 1
+    return acc
+
+def ev_is_named(nms, idx, key):
+    if idx < len(nms):
+        return nms[idx] == key
+    return False
+
+def ev_filter(argv, nms):
+    fn = argv[0]
+    x = argv[1]
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        r = ev_call_value(fn, [ev_wrap_elem(x, vals[i])], [""])
+        if t.is_err(r):
+            return r
+        if t.is_true(r):
+            out.append(vals[i])
+        i = i + 1
+    return t.atomic(t.tag(x), out, t.att(x))
+
+def ev_bi_env(name, argv, nms, env):
+    if name == "new.env":
+        parent = env
+        if len(argv) > 0:
+            if argv[0]["t"] == "env":
+                parent = argv[0]
+        return t.newenv(parent)
+    if name == "globalenv":
+        return STATE["g"]
+    if name == "baseenv":
+        return STATE["g"]
+    if name == "emptyenv":
+        return t.newenv(None)
+    if name == "parent.env":
+        if len(argv) > 0:
+            if argv[0]["t"] == "env":
+                p = argv[0]["parent"]
+                if p == None:
+                    return t.null()
+                return p
+        return t.null()
+    if name == "environment":
+        if len(argv) > 0:
+            if argv[0]["t"] == "clos":
+                return argv[0]["e"]
+        return t.null()
+    if name == "environmentName":
+        return t.chr([""])
+    if name == "assign":
+        nmv = ev_str0(argv, 0)
+        val = argv[1]
+        target = env
+        if len(argv) > 2:
+            if argv[2]["t"] == "env":
+                target = argv[2]
+        ev_put(target, nmv, val)
+        return val
+    if name == "get":
+        nmv = ev_str0(argv, 0)
+        target = env
+        if len(argv) > 1:
+            if argv[1]["t"] == "env":
+                target = argv[1]
+        e = ev_find(target, nmv)
+        if e == None:
+            return t.err("object '" + nmv + "' not found")
+        return e["vals"][nmv]
+    if name == "exists":
+        nmv = ev_str0(argv, 0)
+        target = env
+        if len(argv) > 1:
+            if argv[1]["t"] == "env":
+                target = argv[1]
+        if ev_find(target, nmv) == None:
+            return t.lgl([0])
+        return t.lgl([1])
+    if name == "ls":
+        target = env
+        if len(argv) > 0:
+            if argv[0]["t"] == "env":
+                target = argv[0]
+        return t.chr(target["names"])
+    if name == "rm":
+        i = 0
+        while i < len(argv):
+            nmv = co.to_chr_elem(t.vec(argv[i])[0])
+            if nmv in env["vals"]:
+                delete(env["vals"], nmv)
+                i2 = 0
+                nv = []
+                while i2 < len(env["names"]):
+                    if env["names"][i2] != nmv:
+                        nv.append(env["names"][i2])
+                    i2 = i2 + 1
+                env["names"] = nv
+            i = i + 1
+        return t.null()
+    return NOHIT
+
+def ev_bi_misc(name, argv, nms, env):
+    if name == "print" or name == "print.default":
+        if len(argv) == 0:
+            print("NULL")
+            return t.null()
+        print(pr.pr_show(argv[0], 7))
+        return argv[0]
+    if name == "cat":
+        sepv = ev_fstr(argv, nms, "sep", 90, " ")
+        s = ""
+        firstv = True
+        i = 0
+        while i < len(argv):
+            nmv = ""
+            if i < len(nms):
+                nmv = nms[i]
+            if nmv == "sep" or nmv == "file" or nmv == "fill" or nmv == "labels":
+                i = i + 1
+            else:
+                if not firstv:
+                    s = s + sepv
+                s = s + pr.pr_value(argv[i], 7)
+                firstv = False
+                i = i + 1
+        if ch.c_ends(s, "\n"):
+            print(ch.c_sub(s, 0, len(s) - 1))
+        else:
+            print(s)
+        return t.null()
+    if name == "message":
+        s = ""
+        i = 0
+        while i < len(argv):
+            s = s + pr.pr_value(argv[i], 7)
+            i = i + 1
+        print(s)
+        return t.null()
+    if name == "warning":
+        s = "Warning: "
+        if len(argv) > 0:
+            s = s + pr.pr_value(argv[0], 7)
+        print(s)
+        return t.null()
+    if name == "stop":
+        s = "Error: "
+        if len(argv) > 0:
+            s = s + pr.pr_value(argv[0], 7)
+        return t.err(s)
+    if name == "stopifnot":
+        i = 0
+        while i < len(argv):
+            if not t.is_true(argv[i]):
+                return t.err("stopifnot: condition is not true")
+            i = i + 1
+        return t.null()
+    if name == "identity" or name == "invisible" or name == "force":
+        if len(argv) == 0:
+            return t.null()
+        return argv[0]
+    if name == "c":
+        return rb.rb_c(argv, nms)
+    if name == "list":
+        return rb.rb_list(argv, nms)
+    if name == "unlist":
+        return ev_unlist(argv[0])
+    if name == "length":
+        return rb.rb_length(argv[0])
+    if name == "seq" or name == "seq.int":
+        return ev_seq(argv, nms)
+    if name == "seq_len":
+        return sq.sq_seq_len(ev_int0(argv, 0))
+    if name == "seq_along":
+        return sq.sq_seq_along(argv[0])
+    if name == "rep":
+        return ev_rep(argv, nms)
+    if name == "rep_len":
+        return sq.sq_rep(argv[0], None, None, ev_int0(argv, 1))
+    if name == "rep.int":
+        return sq.sq_rep(argv[0], ev_int0(argv, 1), None, None)
+    if name == "matrix":
+        data = t.num([])
+        if len(argv) > 0:
+            data = argv[0]
+        nrv = rb.rb_arg(argv, nms, "nrow", 1, None)
+        ncolv = rb.rb_arg(argv, nms, "ncol", 2, None)
+        n = t.length_of(data)
+        nr = n
+        nc = 1
+        if nrv != None:
+            nr = int(co.to_double(t.vec(nrv)[0]))
+        if ncolv != None:
+            nc = int(co.to_double(t.vec(ncolv)[0]))
+        else:
+            if nrv != None and nr > 0:
+                nc = (n + nr - 1) // nr
+                if nc < 1:
+                    nc = 1
+        if nrv != None and ncolv != None:
+            nc = int(co.to_double(t.vec(ncolv)[0]))
+        byrow = ev_fflag(argv, nms, "byrow", 3, False)
+        dn = rb.rb_arg(argv, nms, "dimnames", 4, None)
+        return rb.rb_matrix(data, float(nr), float(nc), byrow, dn)
+    if name == "array":
+        data = argv[0]
+        dims = t.vec(argv[1])
+        return at.at_array(data, dims)
+    if name == "t":
+        return at.at_t(argv[0])
+    if name == "dim":
+        return rb.rb_dim(argv[0])
+    if name == "nrow":
+        return rb.rb_nrow(argv[0])
+    if name == "ncol":
+        return rb.rb_ncol(argv[0])
+    if name == "NROW" or name == "NCOL":
+        d = at.at_dim(argv[0])
+        if d == None:
+            return t.intv([t.length_of(argv[0])])
+        dv = t.vec(d)
+        if name == "NROW":
+            return t.intv([int(dv[0])])
+        return t.intv([int(dv[1])])
+    if name == "dimnames":
+        dn = at.at_dimnames(argv[0])
+        if dn == None:
+            return t.null()
+        return dn
+    if name == "rownames":
+        dn = at.at_dimnames(argv[0])
+        if dn == None:
+            return t.null()
+        dv = t.vec(dn)
+        if len(dv) == 0:
+            return t.null()
+        return dv[0]
+    if name == "colnames":
+        dn = at.at_dimnames(argv[0])
+        if dn == None:
+            return t.null()
+        dv = t.vec(dn)
+        if len(dv) < 2:
+            return t.null()
+        return dv[1]
+    if name == "names":
+        return rb.rb_names(argv[0])
+    if name == "class":
+        return rb.rb_class(argv[0])
+    if name == "typeof":
+        return rb.rb_typeof(argv[0])
+    if name == "mode":
+        return t.chr([ev_mode_of(argv[0])])
+    if name == "storage.mode":
+        return t.chr([ev_mode_of(argv[0])])
+    if name == "inherits":
+        return rb.rb_inherits(argv[0], argv[1])
+    if name == "unclass":
+        return t.attr_drop(argv[0], "class")
+    if name == "attributes":
+        return at.at_attributes(argv[0])
+    if name == "attr":
+        key = ev_str0(argv, 1)
+        r = at.at_get_attr(argv[0], key)
+        if r == None:
+            return t.null()
+        return r
+    if name == "as.numeric" or name == "as.double":
+        return co.as_double(argv[0])
+    if name == "as.integer":
+        return co.as_integer(argv[0])
+    if name == "as.character":
+        return co.as_character(argv[0])
+    if name == "as.logical":
+        return co.as_logical(argv[0])
+    if name == "as.list":
+        return ev_as_list(argv[0])
+    if name == "as.vector":
+        return t.atomic(t.tag(argv[0]), t.vec(argv[0]), {})
+    if name == "as.array":
+        return argv[0]
+    if name == "as.matrix":
+        return ev_as_matrix(argv[0])
+    if name == "is.null":
+        return ev_bool(t.is_null(argv[0]))
+    if name == "is.list":
+        return ev_bool(t.is_list(argv[0]))
+    if name == "is.vector":
+        if t.is_list(argv[0]) or t.is_atomic(argv[0]):
+            if at.at_dim(argv[0]) == None:
+                return t.lgl([1])
+        return t.lgl([0])
+    if name == "is.atomic":
+        return ev_bool(t.is_atomic(argv[0]))
+    if name == "is.numeric":
+        if t.is_num(argv[0]) or t.is_int(argv[0]):
+            return t.lgl([1])
+        return t.lgl([0])
+    if name == "is.double":
+        return ev_bool(t.is_num(argv[0]))
+    if name == "is.integer":
+        return ev_bool(t.is_int(argv[0]))
+    if name == "is.character":
+        return ev_bool(t.is_chr(argv[0]))
+    if name == "is.logical":
+        return ev_bool(t.is_lgl(argv[0]))
+    if name == "is.function":
+        if argv[0]["t"] == "clos" or argv[0]["t"] == "builtin":
+            return t.lgl([1])
+        return t.lgl([0])
+    if name == "is.environment":
+        return ev_bool(argv[0]["t"] == "env")
+    if name == "is.matrix":
+        d = at.at_dim(argv[0])
+        if d == None:
+            return t.lgl([0])
+        if len(t.vec(d)) == 2:
+            return t.lgl([1])
+        return t.lgl([0])
+    if name == "is.array":
+        return ev_bool(at.at_dim(argv[0]) != None)
+    if name == "isTRUE":
+        return ev_bool(ev_is_true_scalar(argv[0]))
+    if name == "isFALSE":
+        if t.is_lgl(argv[0]) and t.length_of(argv[0]) == 1:
+            if t.vec(argv[0])[0] == 0:
+                return t.lgl([1])
+        return t.lgl([0])
+    if name == "any":
+        return rb.rb_any(argv[0], ev_fflag(argv, nms, "na.rm", 1, False))
+    if name == "all":
+        return rb.rb_all(argv[0], ev_fflag(argv, nms, "na.rm", 1, False))
+    if name == "which":
+        return rb.rb_which(argv[0])
+    if name == "which.max":
+        return rb.rb_which_max(argv[0])
+    if name == "which.min":
+        return rb.rb_which_min(argv[0])
+    if name == "sort":
+        return rb.rb_sort(argv[0], ev_fflag(argv, nms, "decreasing", 1, False))
+    if name == "order":
+        return rb.rb_order(argv[0], ev_fflag(argv, nms, "decreasing", 2, False))
+    if name == "unique":
+        return rb.rb_unique(argv[0])
+    if name == "rev":
+        return rb.rb_rev(argv[0])
+    if name == "match":
+        return rb.rb_match(argv[0], argv[1])
+    if name == "head":
+        n = 6
+        if len(argv) > 1:
+            n = ev_int0(argv, 1)
+        return rb.rb_head(argv[0], n)
+    if name == "tail":
+        n = 6
+        if len(argv) > 1:
+            n = ev_int0(argv, 1)
+        return rb.rb_tail(argv[0], n)
+    if name == "table":
+        return rb.rb_table(argv[0])
+    if name == "identical":
+        return ev_bool(ev_identical(argv[0], argv[1]))
+    if name == "all.equal":
+        return ev_all_equal(argv[0], argv[1])
+    if name == "nargs":
+        return t.intv([0])
+    if name == "match.arg":
+        return argv[0]
+    if name == "summary":
+        return ev_summary(argv[0])
+    if name == "str":
+        print(" " + pr.pr_str(argv[0]))
+        return t.null()
+    if name == "unname":
+        return t.attr_drop(argv[0], "names")
+    if name == "library" or name == "require":
+        pk = ev_str0(argv, 0)
+        print("Warning: package '" + pk + "' is not available in this R port; base functions only")
+        return t.lgl([1])
+    if name == "getOption":
+        return t.null()
+    if name == "options":
+        return t.listv([])
+    if name == "quit" or name == "q":
+        return t.null()
+    if name == "file.exists":
+        return ev_bool(file_exists(ev_str0(argv, 0)))
+    if name == "readLines":
+        return ev_read_lines(ev_str0(argv, 0))
+    if name == "writeLines":
+        return ev_write_lines(argv)
+    if name == "getwd":
+        return t.chr([os_cwd()])
+    if name == "setwd":
+        os_chdir(ev_str0(argv, 0))
+        return t.null()
+    if name == "list.files":
+        d = "."
+        if len(argv) > 0:
+            d = ev_str0(argv, 0)
+        return t.chr(os_list_dir(d))
+    if name == "file.path":
+        parts = []
+        i = 0
+        while i < len(argv):
+            parts.append(co.to_chr_elem(t.vec(argv[i])[0]))
+            i = i + 1
+        return t.chr([ch.c_join(parts, "/")])
+    if name == "basename":
+        p = ev_str0(argv, 0)
+        at0 = ev_last_slash(p)
+        return t.chr([ch.c_sub(p, at0 + 1, len(p))])
+    if name == "dirname":
+        p = ev_str0(argv, 0)
+        at0 = ev_last_slash(p)
+        if at0 < 0:
+            return t.chr(["."])
+        return t.chr([ch.c_sub(p, 0, at0)])
+    if name == "Sys.getenv":
+        return t.chr([os_getenv(ev_str0(argv, 0))])
+    if name == "Sys.time":
+        return t.chr([str(int(time.now()))])
+    if name == "Sys.Date":
+        return t.chr([str(int(time.now()))])
+    if name == "proc.time":
+        return t.num([0.0, 0.0, 0.0, 0.0, 0.0])
+    if name == "gc":
+        return t.num([0.0, 0.0])
+    if name == "RNGkind":
+        return t.chr(["Mersenne-Twister"])
+    return NOHIT
+
+def ev_bool(b):
+    if b:
+        return t.lgl([1])
+    return t.lgl([0])
+
+def ev_vecstr_map(x, f):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+        else:
+            out.append(f(co.to_chr_elem(e)))
+        i = i + 1
+    return t.chr(out)
+
+def ev_mode_of(x):
+    tt = t.tag(x)
+    if tt == "num":
+        return "numeric"
+    if tt == "int":
+        return "numeric"
+    if tt == "lgl":
+        return "logical"
+    if tt == "chr":
+        return "character"
+    if tt == "list":
+        return "list"
+    if tt == "clos" or tt == "builtin":
+        return "function"
+    return "numeric"
+
+def ev_is_true_scalar(x):
+    if x["t"] == "lgl":
+        if t.length_of(x) == 1:
+            return t.vec(x)[0] == 1
+    return False
+
+def ev_unlist(x):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        sub = t.vec(vals[i])
+        j = 0
+        while j < len(sub):
+            out.append(sub[j])
+            j = j + 1
+        i = i + 1
+    tt = "chr"
+    i = 0
+    while i < len(out):
+        e = out[i]
+        tt0 = t.tag(e)
+        if tt0 == "num":
+            tt = "num"
+        elif tt0 == "int" and tt == "chr":
+            tt = "int"
+        elif tt0 == "lgl" and tt == "chr":
+            tt = "lgl"
+        i = i + 1
+    conv = []
+    i = 0
+    while i < len(out):
+        conv.append(co.to_tag(out[i], tt))
+        i = i + 1
+    return t.atomic(tt, conv, {})
+
+def ev_as_list(x):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        out.append(t.atomic(t.tag(x), [vals[i]], {}))
+        i = i + 1
+    return t.listv(out)
+
+def ev_as_matrix(x):
+    d = at.at_dim(x)
+    if d != None:
+        return x
+    if t.is_list(x):
+        return t.err("cannot coerce list to matrix")
+    vals = t.vec(x)
+    res = t.atomic(t.tag(x), v.v_copy(vals), {})
+    return t.attr_put(res, "dim", t.intv([len(vals), 1]))
+
+def ev_identical(a, b):
+    if a["t"] != b["t"]:
+        return False
+    if a["t"] == "clos" or a["t"] == "builtin":
+        return False
+    va = t.vec(a)
+    vb = t.vec(b)
+    if len(va) != len(vb):
+        return False
+    i = 0
+    while i < len(va):
+        if not v.v_eq_elem(va[i], vb[i]):
+            return False
+        i = i + 1
+    return True
+
+def ev_all_equal(a, b):
+    va = t.vec(a)
+    vb = t.vec(b)
+    if len(va) != len(vb):
+        return t.chr(["Lengths differ"])
+    best = 0.0
+    i = 0
+    while i < len(va):
+        if t.is_na(va[i]):
+            if not t.is_na(vb[i]):
+                return t.chr(["1 string mismatch"])
+        else:
+            d = co.to_double(va[i]) - co.to_double(vb[i])
+            if d < 0.0:
+                d = -d
+            if d > best:
+                best = d
+        i = i + 1
+    if best < 1e-8:
+        return t.lgl([1])
+    return t.chr(["Mean relative difference: " + ch.c_num_str(best, 7)])
+
+def ev_summary(x):
+    vals = t.vec(x)
+    lo = None
+    hi = None
+    s = 0.0
+    n = 0
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if not t.is_na(e):
+            d = co.to_double(e)
+            if lo == None:
+                lo = d
+                hi = d
+            else:
+                if d < lo:
+                    lo = d
+                if d > hi:
+                    hi = d
+            s = s + d
+            n = n + 1
+        i = i + 1
+    if n == 0:
+        return t.num([])
+    med = ev_median(vals)
+    res = t.num([lo, med, s / float(n), hi])
+    return t.attr_put(res, "names", t.chr(["Min.", "Median", "Mean", "Max."]))
+
+def ev_median(vals):
+    nums = []
+    i = 0
+    while i < len(vals):
+        if not t.is_na(vals[i]):
+            nums.append(co.to_double(vals[i]))
+        i = i + 1
+    n = len(nums)
+    if n == 0:
+        return t.na()
+    i = 1
+    while i < n:
+        key = nums[i]
+        j = i - 1
+        while j >= 0:
+            if nums[j] > key:
+                nums[j + 1] = nums[j]
+                j = j - 1
+            else:
+                j = -1
+        nums[j + 1] = key
+        i = i + 1
+    if n % 2 == 1:
+        return nums[(n - 1) // 2]
+    return (nums[n // 2 - 1] + nums[n // 2]) / 2.0
+
+def ev_read_lines(path):
+    if not file_exists(path):
+        return t.err("cannot open file '" + path + "': No such file or directory")
+    txt = read_file(path)
+    parts = ch.c_split(txt, "\n")
+    out = []
+    i = 0
+    while i < len(parts):
+        out.append(parts[i])
+        i = i + 1
+    if len(out) > 0:
+        if out[len(out) - 1] == "":
+            out = v.v_slice(out, 0, len(out) - 1)
+    return t.chr(out)
+
+def ev_write_lines(argv):
+    x = argv[0]
+    path = "stdout"
+    if len(argv) > 1:
+        path = ev_str0(argv, 1)
+    vals = t.vec(x)
+    parts = []
+    i = 0
+    while i < len(vals):
+        parts.append(co.to_chr_elem(vals[i]))
+        i = i + 1
+    txt = ch.c_join(parts, "\n") + "\n"
+    if path == "stdout" or path == "":
+        print(ch.c_sub(txt, 0, len(txt) - 1))
+    else:
+        write_file(path, txt)
+    return t.null()
+
+def ev_last_slash(p):
+    i = len(p) - 1
+    while i >= 0:
+        c = p[i]
+        if c == "/" or c == "\\":
+            return i
+        i = i - 1
+    return -1
+
+def ev_seq(argv, nms):
+    along = rb.rb_arg(argv, nms, "along.with", -1, None)
+    if along != None:
+        return sq.sq_seq_along(along)
+    lout = rb.rb_arg(argv, nms, "length.out", -1, None)
+    lv = None
+    if lout != None:
+        lv = float(co.to_double(t.vec(lout)[0]))
+    fromv = None
+    tov = None
+    byv = None
+    if rb.rb_has(argv, nms, "from"):
+        fromv = ev_fnum(argv, nms, "from", -1, 1.0)
+    elif len(argv) > 0:
+        if not ev_is_named(nms, 0, "to") and not ev_is_named(nms, 0, "length.out") and not ev_is_named(nms, 0, "along.with") and not ev_is_named(nms, 0, "by"):
+            fromv = ev_num0(argv, 0)
+    if rb.rb_has(argv, nms, "to"):
+        tov = ev_fnum(argv, nms, "to", -1, 1.0)
+    elif len(argv) > 1:
+        if not ev_is_named(nms, 1, "by") and not ev_is_named(nms, 1, "length.out"):
+            tov = ev_num0(argv, 1)
+    if rb.rb_has(argv, nms, "by"):
+        byv = ev_fnum(argv, nms, "by", -1, 1.0)
+    elif len(argv) > 2:
+        byv = ev_num0(argv, 2)
+    if fromv == None and tov != None:
+        fromv = 1.0
+    return sq.sq_seq(fromv, tov, byv, lv)
+
+def ev_rep(argv, nms):
+    x = None
+    if len(argv) > 0:
+        x = argv[0]
+    times = None
+    each = None
+    lout = None
+    if rb.rb_has(argv, nms, "times"):
+        times = int(ev_fnum(argv, nms, "times", -1, 1.0))
+    if rb.rb_has(argv, nms, "each"):
+        each = int(ev_fnum(argv, nms, "each", -1, 1.0))
+    if rb.rb_has(argv, nms, "length.out"):
+        lout = int(ev_fnum(argv, nms, "length.out", -1, 1.0))
+    if times == None and each == None and lout == None and len(argv) > 1:
+        times = ev_int0(argv, 1)
+    return rb.rb_rep(x, times, each, lout)
+
+def ev_bi_names():
+    return ["+", "-", "*", "/", "^", "%%", "%/%", "%*%", "%o%", "%x%", "%in%", ":", "==", "!=", "<", "<=", ">", ">=", "&", "|", "xor", "!", "[", "[[", "$", "@", "sqrt", "exp", "log", "log2", "log10", "log1p", "expm1", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "abs", "floor", "ceiling", "trunc", "round", "signif", "sign", "gamma", "lgamma", "digamma", "trigamma", "factorial", "lfactorial", "choose", "lchoose", "beta", "lbeta", "cumsum", "cumprod", "cummax", "cummin", "sum", "prod", "mean", "var", "sd", "median", "colSums", "rowSums", "colMeans", "rowMeans", "min", "max", "range", "pmax", "pmin", "diff", "set.seed", "runif", "rnorm", "rbinom", "rpois", "rexp", "rgamma", "sample", "sample.int", "dnorm", "pnorm", "qnorm", "dunif", "punif", "qunif", "dbinom", "pbinom", "qbinom", "dpois", "ppois", "qpois", "dexp", "pexp", "qexp", "dgamma", "pgamma", "qgamma", "dbeta", "pbeta", "qbeta", "dt", "pt", "qt", "dchisq", "pchisq", "qchisq", "df", "pf", "qf", "dgeom", "pgeom", "qgeom", "dnbinom", "pnbinom", "qnbinom", "dhyper", "phyper", "qhyper", "dweibull", "pweibull", "qweibull", "dlnorm", "plnorm", "qlnorm", "dlogis", "plogis", "qlogis", "dcauchy", "pcauchy", "qcauchy", "paste", "paste0", "sprintf", "nchar", "toupper", "tolower", "trimws", "substr", "substring", "strsplit", "grep", "grepl", "sub", "gsub", "format", "formatC", "noquote", "lapply", "sapply", "vapply", "apply", "mapply", "Map", "Reduce", "Filter", "do.call", "eval", "evalq", "parse", "deparse", "source", "sys.source", "new.env", "globalenv", "baseenv", "emptyenv", "parent.env", "environment", "environmentName", "assign", "get", "exists", "ls", "rm", "print", "print.default", "cat", "message", "warning", "stop", "stopifnot", "identity", "invisible", "force", "c", "list", "unlist", "length", "seq", "seq.int", "seq_len", "seq_along", "rep", "rep_len", "rep.int", "matrix", "array", "t", "dim", "nrow", "ncol", "NROW", "NCOL", "dimnames", "rownames", "colnames", "names", "class", "typeof", "mode", "storage.mode", "inherits", "unclass", "attributes", "attr", "as.numeric", "as.double", "as.integer", "as.character", "as.logical", "as.list", "as.vector", "as.array", "as.matrix", "is.null", "is.list", "is.vector", "is.atomic", "is.numeric", "is.double", "is.integer", "is.character", "is.logical", "is.function", "is.environment", "is.matrix", "is.array", "isTRUE", "isFALSE", "any", "all", "which", "which.max", "which.min", "sort", "order", "unique", "rev", "match", "head", "tail", "table", "identical", "all.equal", "nargs", "match.arg", "summary", "str", "unname", "library", "require", "getOption", "options", "quit", "q", "file.exists", "readLines", "writeLines", "getwd", "setwd", "list.files", "file.path", "basename", "dirname", "Sys.getenv", "Sys.time", "Sys.Date", "proc.time", "gc", "RNGkind"]
+
+
+
+
+def ev_install(env):
+    names = ev_bi_names()
+    i = 0
+    while i < len(names):
+        ev_put(env, names[i], t.builtin(names[i]))
+        i = i + 1
+    ev_put(env, "pi", t.num([3.141592653589793]))
+    ev_put(env, "T", t.lgl([1]))
+    ev_put(env, "F", t.lgl([0]))
+    ev_put(env, "LETTERS", t.chr(ev_chars("ABCDEFGHIJKLMNOPQRSTUVWXYZ")))
+    ev_put(env, "letters", t.chr(ev_chars("abcdefghijklmnopqrstuvwxyz")))
+    ev_put(env, "month.name", t.chr(["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]))
+    ev_put(env, "month.abb", t.chr(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]))
+    ev_put(env, "R.version.string", t.chr(["R version 4.4.0 (K port)"]))
+    ev_put(env, "version", t.listv([t.chr(["4.4.0"])]))
+    ev_put(env, "NULL", t.null())
+    ev_put(env, "NA", t.na())
+    ev_put(env, "NaN", t.num([float("nan")]))
+    ev_put(env, "Inf", t.num([float("inf")]))
+
+def ev_chars(s):
+    out = []
+    i = 0
+    while i < len(s):
+        out.append(ch.c_sub(s, i, i + 1))
+        i = i + 1
+    return out
+
+def ev_run(src):
+    blk = g.pg_parse(src)
+    return ev_body(blk, STATE["g"])
+
+def ev_num0(argv, idx):
+    if idx >= len(argv):
+        return None
+    a = argv[idx]
+    vv = t.vec(a)
+    if len(vv) == 0:
+        return None
+    if t.is_na(vv[0]):
+        return float("nan")
+    return co.to_double(vv[0])
+
+def ev_int0(argv, idx):
+    if idx >= len(argv):
+        return 0
+    a = argv[idx]
+    vv = t.vec(a)
+    if len(vv) == 0:
+        return 0
+    if t.is_na(vv[0]):
+        return 0
+    return int(co.to_double(vv[0]))
+
+def ev_str0(argv, idx):
+    if idx >= len(argv):
+        return ""
+    a = argv[idx]
+    vv = t.vec(a)
+    if len(vv) == 0:
+        return ""
+    return co.to_chr_elem(vv[0])
+
+def ev_var(x, narm):
+    vals = t.vec(x)
+    s = 0.0
+    n = 0
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            if not narm:
+                return t.na()
+        else:
+            d = co.to_double(e)
+            if d != d:
+                if not narm:
+                    return t.num([d])
+            else:
+                s = s + d
+                n = n + 1
+        i = i + 1
+    if n < 2:
+        return t.na()
+    m = s / float(n)
+    ss = 0.0
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if not t.is_na(e):
+            d = co.to_double(e) - m
+            ss = ss + d * d
+        i = i + 1
+    return t.num([ss / float(n - 1)])
+
+def ev_colsums(x, want_rows):
+    d = at.at_dim(x)
+    if d == None:
+        return t.err("'x' must be an array of at least two dimensions")
+    dv = t.vec(d)
+    nr = int(dv[0])
+    nc = int(dv[1])
+    vals = t.vec(x)
+    out = []
+    if want_rows:
+        i = 0
+        while i < nr:
+            s = 0.0
+            j = 0
+            while j < nc:
+                s = s + co.to_double(vals[i + j * nr])
+                j = j + 1
+            out.append(s)
+            i = i + 1
+    else:
+        j = 0
+        while j < nc:
+            s = 0.0
+            i = 0
+            while i < nr:
+                s = s + co.to_double(vals[i + j * nr])
+                i = i + 1
+            out.append(s)
+            j = j + 1
+    return t.num(out)
+
+def ev_colmeans(x, want_rows):
+    d = at.at_dim(x)
+    if d == None:
+        return t.err("'x' must be an array of at least two dimensions")
+    dv = t.vec(d)
+    nr = int(dv[0])
+    nc = int(dv[1])
+    r = ev_colsums(x, want_rows)
+    if t.is_err(r):
+        return r
+    vals = t.vec(r)
+    out = []
+    div = float(nr)
+    if want_rows:
+        div = float(nc)
+    i = 0
+    while i < len(vals):
+        out.append(co.to_double(vals[i]) / div)
+        i = i + 1
+    return t.num(out)

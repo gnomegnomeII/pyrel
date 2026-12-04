@@ -195,7 +195,7 @@ static Value http_call(const char *method, const char *url, const char *body,
   str_init(&req);
   str_printf(&req, "%s %s HTTP/1.1\r\n", method, u.path);
   str_printf(&req, "Host: %s:%s\r\n", u.host, u.port);
-  str_puts(&req, "User-Agent: k language/1.0\r\n");
+  str_puts(&req, "User-Agent: pyrel/1.0\r\n");
   str_puts(&req, "Accept: */*\r\n");
   str_puts(&req, "Connection: close\r\n");
   if (body && *body) {
@@ -235,7 +235,7 @@ static Value bi_http_request(int argc, Value *args) {
   }
   char *method = rt_to_cstr(args[0]);
   char *url = rt_to_cstr(args[1]);
-  char *body = argc > 2 && args[2] != K_NONE ? rt_to_cstr(args[2]) : xstrdup("");
+  char *body = argc > 2 && args[2] != PYREL_NONE ? rt_to_cstr(args[2]) : xstrdup("");
   Value headers = argc > 3 ? args[3] : V_FROM_INT(0);
   Value r = http_call(method, url, body, headers);
   free(method);

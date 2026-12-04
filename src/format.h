@@ -1,5 +1,5 @@
-#ifndef K_FORMAT_H
-#define K_FORMAT_H
+#ifndef PYREL_FORMAT_H
+#define PYREL_FORMAT_H
 
 #include "ast.h"
 

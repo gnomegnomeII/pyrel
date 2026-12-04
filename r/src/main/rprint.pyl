@@ -1,0 +1,481 @@
+import rtypes as t
+import rcoerce as co
+import rchar as ch
+import rattr as at
+import rvec as v
+
+INFIX = ["+", "-", "*", "/", "^", "==", "!=", "<", "<=", ">", ">=", "&", "|", "%%", "%/%", "%*%", ":", "~", "<-", "<<-", "=", "->", "->>", "in", "|>"]
+
+def pr_is_infix(name):
+    i = 0
+    while i < len(INFIX):
+        if INFIX[i] == name:
+            return True
+        i = i + 1
+    return False
+
+def pr_quote(s):
+    out = "\""
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if c == "\\":
+            out = out + "\\\\"
+        elif c == "\"":
+            out = out + "\\\""
+        elif c == "\n":
+            out = out + "\\n"
+        elif c == "\t":
+            out = out + "\\t"
+        else:
+            out = out + c
+        i = i + 1
+    return out + "\""
+
+def pr_deparse(x):
+    if t.is_err(x):
+        return "<error>"
+    if type(x) == "dict" and "k" in x:
+        kk = x["k"]
+        if kk == "missing":
+            return ""
+        if kk == "num":
+            return ch.c_num_str(x["v"], 15)
+        if kk == "str":
+            return pr_quote(x["v"])
+        if kk == "sym":
+            return x["s"]
+        if kk == "const":
+            return x["s"]
+        if kk == "op":
+            return x["o"]
+        if kk == "call":
+            return pr_deparse_call(x)
+        if kk == "fun":
+            return "function(" + pr_formals_text(x) + ") " + pr_deparse(x["b"])
+        if kk == "if":
+            out = "if (" + pr_deparse(x["c"]) + ") " + pr_deparse(x["t"])
+            if x["e"] != None:
+                out = out + " else " + pr_deparse(x["e"])
+            return out
+        if kk == "for":
+            return "for (" + x["s"] + " in " + pr_deparse(x["q"]) + ") " + pr_deparse(x["b"])
+        if kk == "while":
+            return "while (" + pr_deparse(x["c"]) + ") " + pr_deparse(x["b"])
+        if kk == "repeat":
+            return "repeat " + pr_deparse(x["b"])
+        if kk == "break":
+            return "break"
+        if kk == "next":
+            return "next"
+        if kk == "blk":
+            parts = []
+            i = 0
+            while i < len(x["b"]):
+                parts.append(pr_deparse(x["b"][i]))
+                i = i + 1
+            return "{ " + ch.c_join(parts, "; ") + " }"
+        if kk == "ret":
+            if x["v"] == None:
+                return "return()"
+            return "return(" + pr_deparse(x["v"]) + ")"
+    k = t.tag(x)
+    if k == "num":
+        if len(t.vec(x)) == 1:
+            return ch.c_num_str(t.vec(x)[0], 15)
+        return "c(" + pr_join_deparse(x) + ")"
+    if k == "int":
+        if len(t.vec(x)) == 1:
+            return str(int(t.vec(x)[0])) + "L"
+        return "c(" + pr_join_deparse(x) + ")"
+    if k == "lgl":
+        if len(t.vec(x)) == 1:
+            return pr_lgl_word(t.vec(x)[0])
+        return "c(" + pr_join_deparse(x) + ")"
+    if k == "chr":
+        if len(t.vec(x)) == 1:
+            return pr_quote(t.vec(x)[0])
+        return "c(" + pr_join_deparse(x) + ")"
+    if k == "null":
+        return "NULL"
+    if k == "list":
+        return "list(" + pr_join_deparse(x) + ")"
+    if k == "clos":
+        return "function(" + ch.c_join(pr_formals(x), ", ") + ") " + pr_deparse(x["b"])
+    if k == "builtin":
+        return "<builtin: " + x["n"] + ">"
+    if k == "env":
+        return "<environment>"
+    return "<object>"
+
+def pr_lgl_word(e):
+    if t.is_na(e):
+        return "NA"
+    if e == 1:
+        return "TRUE"
+    return "FALSE"
+
+def pr_join_deparse(x):
+    parts = []
+    i = 0
+    vv = t.vec(x)
+    while i < len(vv):
+        parts.append(pr_deparse(vv[i]))
+        i = i + 1
+    return ch.c_join(parts, ", ")
+
+def pr_formals(x):
+    if "f" in x:
+        return x["f"]
+    return []
+
+def pr_name_text(a):
+    if type(a) == "dict" and "k" in a:
+        if a["k"] == "str":
+            return a["v"]
+        if a["k"] == "sym":
+            return a["s"]
+        if a["k"] == "const":
+            return a["s"]
+    return pr_deparse(a)
+
+def pr_formals_text(x):
+    names = x["f"]
+    defs = []
+    if "d" in x:
+        defs = x["d"]
+    parts = []
+    i = 0
+    while i < len(names):
+        p = names[i]
+        if i < len(defs):
+            if defs[i] != None:
+                p = p + " = " + pr_deparse(defs[i])
+        parts.append(p)
+        i = i + 1
+    return ch.c_join(parts, ", ")
+
+def pr_deparse_call(x):
+    fn = x["fn"]
+    args = x["a"]
+    nms = x["n"]
+    hname = ""
+    if type(fn) == "dict" and "k" in fn:
+        if fn["k"] == "sym":
+            hname = fn["s"]
+    if (hname == "[" or hname == "[[") and len(args) > 1:
+        parts = []
+        i = 1
+        while i < len(args):
+            parts.append(pr_deparse(args[i]))
+            i = i + 1
+        openc = "["
+        closec = "]"
+        if hname == "[[":
+            openc = "[["
+            closec = "]]"
+        return pr_deparse(args[0]) + openc + ch.c_join(parts, ", ") + closec
+    if (hname == "$" or hname == "@" or hname == "::" or hname == ":::") and len(args) == 2:
+        return pr_deparse(args[0]) + hname + pr_name_text(args[1])
+    if pr_is_infix(hname) and len(args) == 2:
+        return pr_deparse(args[0]) + " " + hname + " " + pr_deparse(args[1])
+    if len(hname) > 1 and hname[0] == "%" and hname[len(hname) - 1] == "%":
+        if len(args) == 1:
+            return hname + pr_deparse(args[0])
+        if len(args) == 2:
+            return pr_deparse(args[0]) + " " + hname + " " + pr_deparse(args[1])
+    parts = []
+    i = 0
+    while i < len(args):
+        p = pr_deparse(args[i])
+        if i < len(nms):
+            if nms[i] != "":
+                p = nms[i] + " = " + p
+        parts.append(p)
+        i = i + 1
+    return pr_deparse(fn) + "(" + ch.c_join(parts, ", ") + ")"
+
+def pr_elem_str(e, digits):
+    te = type(e)
+    if te == "float":
+        if e != e:
+            return "NaN"
+        if e == float("inf"):
+            return "Inf"
+        if e == float("-inf"):
+            return "-Inf"
+        return ch.c_num_str(e, digits)
+    if te == "int":
+        return str(e)
+    if te == "str":
+        return e
+    if te == "bool":
+        if e:
+            return "TRUE"
+        return "FALSE"
+    if t.is_na(e):
+        return "NA"
+    return str(e)
+
+def pr_vec_strings(x, digits):
+    vals = t.vec(x)
+    tt = t.tag(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        if tt == "lgl":
+            out.append(pr_lgl_word(vals[i]))
+        elif tt == "chr":
+            out.append(pr_quote(vals[i]))
+        else:
+            out.append(pr_elem_str(vals[i], digits))
+        i = i + 1
+    return out
+
+def pr_cat_strings(x, digits):
+    vals = t.vec(x)
+    tt = t.tag(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        if tt == "lgl":
+            out.append(pr_lgl_word(vals[i]))
+        else:
+            out.append(pr_elem_str(vals[i], digits))
+        i = i + 1
+    return out
+
+def pr_wrap(items, width):
+    lines = []
+    cur = ""
+    start = 0
+    i = 0
+    while i < len(items):
+        piece = items[i]
+        add = piece
+        if len(cur) > 0:
+            add = " " + piece
+        if len(cur) > 0 and len(cur) + len(add) + 6 > width:
+            lines.append(cur)
+            cur = piece
+        else:
+            cur = cur + add
+        i = i + 1
+    if len(cur) > 0 or len(items) == 0:
+        lines.append(cur)
+    out = []
+    i = 0
+    while i < len(lines):
+        label = "[" + str(i + 1) + "] "
+        out.append(label + lines[i])
+        i = i + 1
+    return out
+
+def pr_atomic_lines(x, digits, width):
+    n = t.length_of(x)
+    if n == 0:
+        return [pr_empty_name(x)]
+    strs = pr_vec_strings(x, digits)
+    tt = t.tag(x)
+    if tt == "chr":
+        w = 0
+        i = 0
+        while i < len(strs):
+            if len(strs[i]) > w:
+                w = len(strs[i])
+            i = i + 1
+        i = 0
+        while i < len(strs):
+            strs[i] = ch.c_pad_right(strs[i], w, " ")
+            i = i + 1
+    nms = t.names_of(x)
+    if nms != None:
+        nl = t.vec(nms)
+        nl2 = []
+        i = 0
+        while i < n:
+            nl2.append(str(nl[i]))
+            i = i + 1
+        wcol = []
+        i = 0
+        while i < n:
+            w = len(nl2[i])
+            if len(strs[i]) > w:
+                w = len(strs[i])
+            wcol.append(w)
+            i = i + 1
+        i = 0
+        while i < n:
+            nl2[i] = ch.c_pad(nl2[i], wcol[i], " ")
+            strs[i] = ch.c_pad(strs[i], wcol[i], " ")
+            i = i + 1
+        lines = []
+        lines.append(ch.c_join(nl2, " "))
+        lines.append(ch.c_join(strs, " "))
+        return lines
+    return pr_wrap(strs, width)
+
+def pr_empty_name(x):
+    tt = t.tag(x)
+    if tt == "num":
+        return "numeric(0)"
+    if tt == "int":
+        return "integer(0)"
+    if tt == "lgl":
+        return "logical(0)"
+    if tt == "chr":
+        return "character(0)"
+    if tt == "list":
+        return "list()"
+    return "NULL"
+
+def pr_matrix_lines(x, digits, width):
+    d = t.vec(at.at_dim(x))
+    nr = int(d[0])
+    nc = int(d[1])
+    vals = t.vec(x)
+    cells = pr_vec_strings(x, digits)
+    colw = []
+    j = 0
+    while j < nc:
+        w = 4
+        i = 0
+        while i < nr:
+            cw = len(cells[i + j * nr])
+            if cw > w:
+                w = cw
+            i = i + 1
+        colw.append(w)
+        j = j + 1
+    colnames = None
+    rownames = None
+    dn = at.at_dimnames(x)
+    if dn != None:
+        dnl = t.vec(dn)
+        if len(dnl) > 0:
+            rownames = dnl[0]
+        if len(dnl) > 1:
+            colnames = dnl[1]
+    headers = []
+    j = 0
+    while j < nc:
+        h = "[," + str(j + 1) + "]"
+        if colnames != None:
+            cl = t.vec(colnames)
+            if j < len(cl):
+                h = str(cl[j])
+        headers.append(ch.c_pad(h, colw[j], " "))
+        j = j + 1
+    rw = 4
+    i = 0
+    while i < nr:
+        label = "[" + str(i + 1) + ",]"
+        if rownames != None:
+            rl = t.vec(rownames)
+            if i < len(rl):
+                label = str(rl[i])
+        if len(label) > rw:
+            rw = len(label)
+        i = i + 1
+    lines = []
+    head = ch.c_pad("", rw, " ") + " " + ch.c_join(headers, " ")
+    lines.append(head)
+    i = 0
+    while i < nr:
+        label = "[" + str(i + 1) + ",]"
+        if rownames != None:
+            rl = t.vec(rownames)
+            if i < len(rl):
+                label = str(rl[i])
+        row = ch.c_pad(label, rw, " ")
+        j = 0
+        while j < nc:
+            row = row + " " + ch.c_pad(cells[i + j * nr], colw[j], " ")
+            j = j + 1
+        lines.append(row)
+        i = i + 1
+    return lines
+
+def pr_value(x, digits):
+    tt = t.tag(x)
+    if tt == "num" or tt == "int" or tt == "lgl" or tt == "chr":
+        strs = pr_cat_strings(x, digits)
+        return ch.c_join(strs, " ")
+    if tt == "null":
+        return "NULL"
+    return pr_deparse(x)
+
+def pr_lines(x, digits):
+    tt = t.tag(x)
+    if tt == "null":
+        return ["NULL"]
+    if tt == "num" or tt == "int" or tt == "lgl" or tt == "chr":
+        if at.at_dim(x) != None:
+            return pr_matrix_lines(x, digits, 80)
+        return pr_atomic_lines(x, digits, 80)
+    if tt == "list":
+        return pr_list_lines(x, digits)
+    if tt == "clos" or tt == "fun":
+        return [pr_deparse(x)]
+    if tt == "builtin":
+        return ["function (...) .Primitive(\"" + x["n"] + "\")"]
+    if tt == "env":
+        return ["<environment>"]
+    return [pr_deparse(x)]
+
+def pr_list_lines(x, digits):
+    lines = []
+    vals = t.vec(x)
+    nms = t.names_of(x)
+    i = 0
+    while i < len(vals):
+        head = "[[" + str(i + 1) + "]]"
+        if nms != None:
+            nl = t.vec(nms)
+            if i < len(nl):
+                head = "$" + str(nl[i])
+        lines.append(head)
+        sub = pr_lines(vals[i], digits)
+        j = 0
+        while j < len(sub):
+            lines.append(sub[j])
+            j = j + 1
+        i = i + 1
+    if len(vals) == 0:
+        return ["list()"]
+    return lines
+
+def pr_show(x, digits):
+    return ch.c_join(pr_lines(x, digits), "\n")
+
+def pr_str(x):
+    tt = t.tag(x)
+    if tt == "null":
+        return "NULL"
+    if tt == "num":
+        vals = t.vec(x)
+        head = " num"
+        if at.at_dim(x) != None:
+            d = t.vec(at.at_dim(x))
+            parts = []
+            i = 0
+            while i < len(d):
+                parts.append("1:" + str(int(d[i])))
+                i = i + 1
+            head = head + " [" + ch.c_join(parts, ",") + "]"
+        else:
+            head = head + " [1:" + str(len(vals)) + "]"
+        return head + " " + ch.c_join(pr_vec_strings(x, 7), " ")
+    if tt == "int":
+        return " int [1:" + str(t.length_of(x)) + "] " + ch.c_join(pr_vec_strings(x, 7), " ")
+    if tt == "lgl":
+        return " logi [1:" + str(t.length_of(x)) + "] " + ch.c_join(pr_vec_strings(x, 7), " ")
+    if tt == "chr":
+        return " chr [1:" + str(t.length_of(x)) + "] " + ch.c_join(pr_vec_strings(x, 7), " ")
+    if tt == "list":
+        return "List of " + str(t.length_of(x))
+    if tt == "clos":
+        return "function"
+    if tt == "builtin":
+        return "builtin"
+    return pr_deparse(x)

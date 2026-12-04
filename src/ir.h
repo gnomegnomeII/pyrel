@@ -1,5 +1,5 @@
-#ifndef K_IR_H
-#define K_IR_H
+#ifndef PYREL_IR_H
+#define PYREL_IR_H
 
 #include <stdint.h>
 

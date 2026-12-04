@@ -1,5 +1,5 @@
-#ifndef K_HTTP_H
-#define K_HTTP_H
+#ifndef PYREL_HTTP_H
+#define PYREL_HTTP_H
 
 #include "runtime.h"
 

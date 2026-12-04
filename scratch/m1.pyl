@@ -1,0 +1,7 @@
+import parallel
+
+def dbl(x):
+    return x * 2
+
+r = parallel.map(dbl, range(20))
+print(str(r[19]))

@@ -1,0 +1,3 @@
+import parallel
+parallel.set_workers(0)
+print(parallel.workers())

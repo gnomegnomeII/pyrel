@@ -1,0 +1,47 @@
+import time
+
+def work(n):
+    xs = []
+    i = 0
+    while i < n:
+        xs.append((i * 7) % 101)
+        i = i + 1
+    ys = sorted(xs)
+    m = len(ys)
+    s = 0
+    i = 0
+    while i < m:
+        s = s + ys[i]
+        i = i + 1
+    return s
+
+def main():
+    ops = 20000
+    width = 200
+    d = []
+    i = 0
+    while i < ops:
+        t0 = time.nanos()
+        work(width)
+        d.append(time.nanos() - t0)
+        i = i + 1
+    skip = ops // 10
+    s = []
+    i = skip
+    while i < ops:
+        s.append(d[i])
+        i = i + 1
+    m = sorted(s)
+    n = len(m)
+    total = 0
+    i = 0
+    while i < n:
+        total = total + m[i]
+        i = i + 1
+    print("mean_us " + str(total / n / 1000))
+    print("p50_us " + str(m[n // 2] / 1000))
+    print("p99_us " + str(m[(n * 99) // 100] / 1000))
+    print("p999_us " + str(m[(n * 999) // 1000] / 1000))
+    print("max_us " + str(m[n - 1] / 1000))
+
+main()

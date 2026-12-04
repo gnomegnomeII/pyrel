@@ -1,0 +1,6 @@
+import parallel
+
+def f(x):
+    return x
+
+print("start9")

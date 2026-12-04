@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifndef K_MACOS
-#define K_MACOS 0
+#ifndef PYREL_MACOS
+#define PYREL_MACOS 0
 #endif
 
 static const char *REG64_WIN[] = {"rcx", "rdx", "r8", "r9"};
@@ -29,20 +29,20 @@ void emit_line(Emit *e, const char *fmt, ...) {
   vsnprintf(buf, (size_t)n + 2, fmt, ap);
   va_end(ap);
 
-  const char **r64 = K_MACOS ? REG64_SYS : REG64_WIN;
-  const char **r32 = K_MACOS ? REG32_SYS : REG32_WIN;
+  const char **r64 = PYREL_MACOS ? REG64_SYS : REG64_WIN;
+  const char **r32 = PYREL_MACOS ? REG32_SYS : REG32_WIN;
   for (char *p = buf; *p;) {
-    if (K_MACOS && !strncmp(p, "K_", 2)) {
+    if (PYREL_MACOS && !strncmp(p, "PYREL_", 2)) {
       str_puts(&e->out, "_K_");
       p += 2;
       continue;
     }
-    if (K_MACOS && !strncmp(p, "call rt_", 8)) {
+    if (PYREL_MACOS && !strncmp(p, "call rt_", 8)) {
       str_puts(&e->out, "call _rt_");
       p += 8;
       continue;
     }
-    if (K_MACOS && !strncmp(p, ".section .rdata", 15)) {
+    if (PYREL_MACOS && !strncmp(p, ".section .rdata", 15)) {
       str_puts(&e->out, ".section __TEXT,__const");
       p += 15;
       continue;

@@ -1,0 +1,23 @@
+import rgram as g
+import rprint as pr
+import rsubset as ss
+import rtypes as t
+
+def main():
+    blk = g.pg_parse("c(1,2,3)[2]")
+    n = blk["b"][0]
+    print(pr.pr_deparse(blk))
+    print(str(keys(n)))
+    print("fn keys: " + str(keys(n["fn"])))
+    print("nargs = " + str(len(n["a"])))
+    i = 0
+    while i < len(n["a"]):
+        print("arg " + str(i) + " k=" + n["a"][i]["k"])
+        i = i + 1
+    x = t.num([1.0, 2.0, 3.0])
+    r = ss.ss_get(x, t.num([2.0]), True)
+    print(pr.pr_show(r, 7))
+    pos = ss.ss_positions(3, t.num([2.0]))
+    print(str(pos))
+
+main()

@@ -1,5 +1,5 @@
-#ifndef K_SERVER_H
-#define K_SERVER_H
+#ifndef PYREL_SERVER_H
+#define PYREL_SERVER_H
 
 #include "runtime.h"
 

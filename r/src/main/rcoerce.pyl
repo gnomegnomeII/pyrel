@@ -1,0 +1,253 @@
+import rtypes as t
+import rchar as ch
+
+def elem_tag(e):
+    tt = t.tag(e)
+    if tt == "na":
+        return "na"
+    return tt
+
+def rank_of_tag(tt):
+    if tt == "lgl":
+        return 0
+    if tt == "int":
+        return 1
+    if tt == "num":
+        return 2
+    if tt == "chr":
+        return 3
+    return -1
+
+def common_tag(ta, tb):
+    if ta == tb:
+        return ta
+    ra = rank_of_tag(ta)
+    rb = rank_of_tag(tb)
+    if ra < 0 or rb < 0:
+        return "chr"
+    if ra >= rb:
+        return ta
+    return tb
+
+def parse_num(s):
+    t0 = s.strip()
+    if t0 == "":
+        return t.na()
+    if t0 == "NA":
+        return t.na()
+    if t0 == "NaN":
+        return float("nan")
+    if t0 == "Inf" or t0 == "inf" or t0 == "Infinity":
+        return float("inf")
+    if t0 == "-Inf" or t0 == "-inf" or t0 == "-Infinity":
+        return float("-inf")
+    n = len(t0)
+    neg = False
+    start = 0
+    if t0[0] == "+" or t0[0] == "-":
+        if t0[0] == "-":
+            neg = True
+        start = 1
+    if start >= n:
+        return t.na()
+    j = start
+    seen_dot = False
+    seen_exp = False
+    sign = 1.0
+    intpart = 0.0
+    frdig = 0
+    epart = 0.0
+    any = False
+    while j < n:
+        c = t0[j]
+        if c >= "0" and c <= "9":
+            any = True
+            if seen_exp:
+                epart = epart * 10.0 + float(int(c))
+            else:
+                intpart = intpart * 10.0 + float(int(c))
+                if seen_dot:
+                    frdig = frdig + 1
+        elif c == ".":
+            if seen_dot or seen_exp:
+                return t.na()
+            seen_dot = True
+        elif c == "e" or c == "E":
+            if seen_exp or not any:
+                return t.na()
+            seen_exp = True
+            if j + 1 < n:
+                nc = t0[j + 1]
+                if nc == "+" or nc == "-":
+                    if nc == "-":
+                        sign = -1.0
+                    j = j + 1
+        else:
+            return t.na()
+        j = j + 1
+    if not any:
+        return t.na()
+    v = intpart * (10.0 ** (sign * epart - frdig))
+    if neg:
+        return -v
+    return v
+
+def to_double(e):
+    te = type(e)
+    if te == "float":
+        return e
+    if te == "int":
+        return float(e)
+    if te == "str":
+        return parse_num(e)
+    if te == "bool":
+        if e:
+            return 1.0
+        return 0.0
+    tt = t.tag(e)
+    if tt == "na":
+        return t.na()
+    if tt == "num":
+        return e
+    if tt == "int":
+        return float(e)
+    if tt == "lgl":
+        if e == 1:
+            return 1.0
+        return 0.0
+    if tt == "chr":
+        return parse_num(e)
+    return t.na()
+
+def to_int_elem(e):
+    d = to_double(e)
+    if t.is_na(d):
+        return t.na()
+    if d != d:
+        return t.na()
+    if d == float("inf") or d == float("-inf"):
+        return t.na()
+    return int(d)
+
+def to_lgl_elem(e):
+    te = type(e)
+    if te == "bool":
+        if e:
+            return 1
+        return 0
+    if te == "float":
+        if e != e:
+            return t.na()
+        if e == 0.0:
+            return 0
+        return 1
+    if te == "int":
+        if e == 0:
+            return 0
+        return 1
+    if te == "str":
+        s = e.strip()
+        if s == "TRUE" or s == "T" or s == "true" or s == "True":
+            return 1
+        if s == "FALSE" or s == "F" or s == "false" or s == "False":
+            return 0
+        return t.na()
+    tt = t.tag(e)
+    if tt == "na":
+        return t.na()
+    if tt == "lgl":
+        return e
+    if tt == "num" or tt == "int":
+        if e != e:
+            return t.na()
+        if e == 0.0:
+            return 0
+        return 1
+    if tt == "chr":
+        s = e.strip()
+        if s == "TRUE" or s == "T" or s == "true" or s == "True":
+            return 1
+        if s == "FALSE" or s == "F" or s == "false" or s == "False":
+            return 0
+        return t.na()
+    return t.na()
+
+def to_chr_elem(e):
+    te = type(e)
+    if te == "str":
+        return e
+    if te == "float":
+        if e != e:
+            return "NaN"
+        if e == float("inf"):
+            return "Inf"
+        if e == float("-inf"):
+            return "-Inf"
+        return ch.c_num_str(e, 15)
+    if te == "int":
+        return str(e)
+    if te == "bool":
+        if e:
+            return "TRUE"
+        return "FALSE"
+    tt = t.tag(e)
+    if tt == "na":
+        return "NA"
+    if tt == "chr":
+        return e
+    if tt == "lgl":
+        if e == 1:
+            return "TRUE"
+        return "FALSE"
+    if tt == "int":
+        return str(int(e))
+    if tt == "num":
+        if e != e:
+            return "NaN"
+        if e == float("inf"):
+            return "Inf"
+        if e == float("-inf"):
+            return "-Inf"
+        return ch.c_num_str(e, 15)
+    return str(e)
+
+def to_tag(e, target):
+    if target == "num":
+        return to_double(e)
+    if target == "int":
+        return to_int_elem(e)
+    if target == "lgl":
+        return to_lgl_elem(e)
+    if target == "chr":
+        return to_chr_elem(e)
+    return e
+
+def coerce_vec(x, target):
+    v = t.vec(x)
+    out = []
+    i = 0
+    while i < len(v):
+        out.append(to_tag(v[i], target))
+        i = i + 1
+    return t.atomic(target, out, t.att(x))
+
+def as_double(x):
+    return coerce_vec(x, "num")
+
+def as_integer(x):
+    return coerce_vec(x, "int")
+
+def as_logical(x):
+    return coerce_vec(x, "lgl")
+
+def as_character(x):
+    return coerce_vec(x, "chr")
+
+def double_list(x):
+    v = t.vec(x)
+    out = []
+    i = 0
+    while i < len(v):
+        out.append(to_double(v[i]))
+        i = i + 1
+    return out

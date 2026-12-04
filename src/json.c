@@ -37,7 +37,7 @@ static Value parse_string(Parser *ps) {
           int code = 0;
           for (int i = 0; i < 4; i++) {
             char h = ps->p[i];
-            int d;
+            int d = 0;
             if (h >= '0' && h <= '9') d = h - '0';
             else if (h >= 'a' && h <= 'f') d = h - 'a' + 10;
             else if (h >= 'A' && h <= 'F') d = h - 'A' + 10;
@@ -166,18 +166,18 @@ static Value parse_value(Parser *ps) {
   if (c == '-' || (c >= '0' && c <= '9')) return parse_number(ps);
   if (!strncmp(ps->p, "true", 4)) {
     ps->p += 4;
-    return K_TRUE;
+    return PYREL_TRUE;
   }
   if (!strncmp(ps->p, "false", 5)) {
     ps->p += 5;
-    return K_FALSE;
+    return PYREL_FALSE;
   }
   if (!strncmp(ps->p, "null", 4)) {
     ps->p += 4;
-    return K_NONE;
+    return PYREL_NONE;
   }
   rt_fatal("invalid JSON value");
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 static Value bi_json_parse(int argc, Value *args) {
@@ -214,11 +214,11 @@ static void write_string(Str *out, const char *s, size_t n) {
 
 static void write_value(Str *out, Value v, int depth) {
   if (depth > 64) rt_fatal("JSON nesting too deep");
-  if (v == K_NONE) {
+  if (v == PYREL_NONE) {
     str_puts(out, "null");
-  } else if (v == K_TRUE) {
+  } else if (v == PYREL_TRUE) {
     str_puts(out, "true");
-  } else if (v == K_FALSE) {
+  } else if (v == PYREL_FALSE) {
     str_puts(out, "false");
   } else if (V_IS_INT(v)) {
     str_printf(out, "%lld", (long long)V_INT(v));

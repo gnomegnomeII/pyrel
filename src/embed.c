@@ -1,4 +1,4 @@
-#include "k.h"
+#include "pyrel.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,12 +20,12 @@
 #include "regex.h"
 #include "server.h"
 
-struct KRuntime {
+struct PyrelRuntime {
   int ready;
 };
 
 static void install_all(void) {
-  K_install_import();
+  PYREL_install_import();
   http_install();
   json_install();
   os_install();
@@ -34,17 +34,19 @@ static void install_all(void) {
   hash_install();
   mathx_install();
   server_install();
+  path_install();
+  parallel_install();
 }
 
-KRuntime *k_new(void) {
+PyrelRuntime *pyrel_new(void) {
   vm_init();
   install_all();
-  KRuntime *runtime = xcalloc(1, sizeof(KRuntime));
+  PyrelRuntime *runtime = xcalloc(1, sizeof(PyrelRuntime));
   runtime->ready = 1;
   return runtime;
 }
 
-int k_run_source(KRuntime *runtime, const char *source, const char *name) {
+int pyrel_run_source(PyrelRuntime *runtime, const char *source, const char *name) {
   if (!runtime || !runtime->ready || !source) return 0;
   Arena arena;
   memset(&arena, 0, sizeof(arena));
@@ -59,16 +61,16 @@ int k_run_source(KRuntime *runtime, const char *source, const char *name) {
   return 1;
 }
 
-int k_run_file(KRuntime *runtime, const char *path) {
+int pyrel_run_file(PyrelRuntime *runtime, const char *path) {
   if (!runtime || !runtime->ready || !path) return 0;
   Arena arena;
   memset(&arena, 0, sizeof(arena));
   Program *program = NULL;
-  if (!K_load(path, &arena, &program)) return 0;
+  if (!PYREL_load(path, &arena, &program)) return 0;
   interp_program(program);
   return 1;
 }
 
-void k_free(KRuntime *runtime) {
+void pyrel_free(PyrelRuntime *runtime) {
   free(runtime);
 }

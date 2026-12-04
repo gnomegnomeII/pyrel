@@ -1,5 +1,5 @@
-#ifndef K_ANALYZE_H
-#define K_ANALYZE_H
+#ifndef PYREL_ANALYZE_H
+#define PYREL_ANALYZE_H
 
 #include "ast.h"
 

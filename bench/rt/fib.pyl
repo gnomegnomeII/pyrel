@@ -1,0 +1,23 @@
+import time
+
+def fib(n):
+    m = n
+    if m < 2:
+        return m
+    return fib(m - 1) + fib(m - 2)
+
+def main():
+    best = 0
+    r = 0
+    rep = 0
+    while rep < 5:
+        t0 = time.nanos()
+        r = fib(30)
+        d = time.nanos() - t0
+        if rep == 0 or d < best:
+            best = d
+        rep = rep + 1
+    print("result " + str(r))
+    print("us " + str(best / 1000))
+
+main()

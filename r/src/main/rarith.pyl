@@ -1,0 +1,364 @@
+import math
+import rtypes as t
+import rcoerce as co
+import rvec as v
+import rchar as ch
+
+def ar_num1(x):
+    if t.is_null(x):
+        return 0.0
+    if t.is_na(x):
+        return t.na()
+    d = co.to_double(x)
+    if t.is_na(d):
+        return t.na()
+    return d
+
+def ar_result_tag(a, b, op):
+    if op == "/" or op == "^" or op == "%%":
+        return "num"
+    if t.is_int(a) and t.is_int(b):
+        return "int"
+    return "num"
+
+def ar_attrs(a, b, n):
+    na = t.names_of(a)
+    if na != None and len(na) == n:
+        return t.att(a)
+    nb = t.names_of(b)
+    if nb != None and len(nb) == n:
+        return t.att(b)
+    return {}
+
+def ar_scalar_res(ta, tb, z):
+    if ta == "int" and tb == "int":
+        return {"t": "int", "v": [z], "a": {}}
+    return {"t": "num", "v": [float(z)], "a": {}}
+
+def ar_bin(op, a, b):
+    if type(a) == "dict" and type(b) == "dict":
+        ta = a["t"]
+        tb = b["t"]
+        if (ta == "num" or ta == "int") and (tb == "num" or tb == "int"):
+            va = a["v"]
+            vb = b["v"]
+            if len(va) == 1 and len(vb) == 1:
+                x = va[0]
+                y = vb[0]
+                if (type(x) == "int" or type(x) == "float") and (type(y) == "int" or type(y) == "float"):
+                    if op == "+":
+                        return ar_scalar_res(ta, tb, x + y)
+                    if op == "-":
+                        return ar_scalar_res(ta, tb, x - y)
+                    if op == "*":
+                        return ar_scalar_res(ta, tb, x * y)
+    if t.is_err(a):
+        return a
+    if t.is_err(b):
+        return b
+    if t.is_list(a) or t.is_list(b):
+        return t.err("non-numeric argument to binary operator")
+    if t.is_null(a):
+        a = t.num([])
+    if t.is_null(b):
+        b = t.num([])
+    if not t.is_atomic(a) or not t.is_atomic(b):
+        return t.err("non-numeric argument to binary operator")
+    va = t.vec(a)
+    vb = t.vec(b)
+    if t.is_chr(a) or t.is_chr(b):
+        return t.err("non-numeric argument to binary operator")
+    n = len(va)
+    if len(vb) > n:
+        n = len(vb)
+    if n == 0:
+        return t.num([])
+    ra = v.v_rep(va, n)
+    rb = v.v_rep(vb, n)
+    ta = ar_result_tag(a, b, op)
+    out = []
+    i = 0
+    while i < n:
+        x = co.to_double(ra[i])
+        y = co.to_double(rb[i])
+        if t.is_na(x) or t.is_na(y):
+            out.append(t.na())
+        elif x != x or y != y:
+            z = float("nan")
+            out.append(z)
+        else:
+            if op == "+":
+                out.append(x + y)
+            elif op == "-":
+                out.append(x - y)
+            elif op == "*":
+                out.append(x * y)
+            elif op == "/":
+                if y == 0.0:
+                    if x == 0.0:
+                        out.append(float("nan"))
+                    elif x > 0.0:
+                        out.append(float("inf"))
+                    else:
+                        out.append(float("-inf"))
+                else:
+                    out.append(x / y)
+            elif op == "^":
+                out.append(nm_pow_ar(x, y))
+            elif op == "%%":
+                if y == 0.0:
+                    out.append(float("nan"))
+                else:
+                    out.append(x - floor_ar(x / y) * y)
+            elif op == "%/%":
+                if y == 0.0:
+                    out.append(float("inf"))
+                else:
+                    out.append(floor_ar(x / y))
+            else:
+                return t.err("unknown operator")
+        i = i + 1
+    if ta == "int":
+        ints = []
+        i = 0
+        while i < len(out):
+            e = out[i]
+            if t.is_na(e) or e != e or e == float("inf") or e == float("-inf"):
+                ints.append(t.na())
+            else:
+                ints.append(int(e))
+            i = i + 1
+        return t.atomic("int", ints, ar_attrs(a, b, n))
+    return t.atomic("num", out, ar_attrs(a, b, n))
+
+def floor_ar(x):
+    return math.floor(x)
+
+def nm_pow_ar(x, y):
+    if y == 0.0:
+        return 1.0
+    if x == 0.0:
+        if y > 0.0:
+            return 0.0
+        return float("inf")
+    if x < 0.0:
+        iy = math.round(y)
+        if abs(y - iy) > 1e-10:
+            return float("nan")
+        base = (-x) ** y
+        if int(iy) % 2 == 0:
+            return base
+        return -base
+    return x ** y
+
+def ar_neg(a):
+    if t.is_err(a):
+        return a
+    if not t.is_atomic(a):
+        return t.err("invalid argument to unary operator")
+    va = t.vec(a)
+    out = []
+    i = 0
+    while i < len(va):
+        e = co.to_double(va[i])
+        if t.is_na(e):
+            out.append(t.na())
+        else:
+            out.append(-e)
+        i = i + 1
+    return t.atomic("num", out, t.att(a))
+
+def ar_pos(a):
+    if t.is_err(a):
+        return a
+    if not t.is_atomic(a):
+        return t.err("invalid argument to unary operator")
+    return t.atomic("num", co.double_list(a), t.att(a))
+
+def ar_sum(x, narm):
+    if t.is_err(x):
+        return x
+    if t.is_list(x):
+        s = 0.0
+        i = 0
+        vv = t.vec(x)
+        while i < len(vv):
+            r = ar_sum(vv[i], narm)
+            if t.is_err(r):
+                return r
+            if t.is_na(r):
+                if not narm:
+                    return t.na()
+            else:
+                s = s + r
+            i = i + 1
+        return t.num([s])
+    vv = t.vec(x)
+    s = 0.0
+    i = 0
+    while i < len(vv):
+        e = co.to_double(vv[i])
+        if t.is_na(e):
+            if not narm:
+                return t.na()
+        elif e != e:
+            if not narm:
+                return e
+        else:
+            s = s + e
+        i = i + 1
+    return t.num([s])
+
+def ar_prod(x, narm):
+    if t.is_err(x):
+        return x
+    vv = t.vec(x)
+    s = 1.0
+    i = 0
+    while i < len(vv):
+        e = co.to_double(vv[i])
+        if t.is_na(e):
+            if not narm:
+                return t.na()
+        else:
+            s = s * e
+        i = i + 1
+    return t.num([s])
+
+def ar_mean(x, narm):
+    if t.is_err(x):
+        return x
+    vv = t.vec(x)
+    s = 0.0
+    n = 0
+    i = 0
+    while i < len(vv):
+        e = co.to_double(vv[i])
+        if t.is_na(e):
+            if not narm:
+                return t.na()
+        elif e != e:
+            if not narm:
+                return e
+        else:
+            s = s + e
+            n = n + 1
+        i = i + 1
+    if n == 0:
+        return t.num([float("nan")])
+    return t.num([s / float(n)])
+
+def ar_minmax(x, narm, want_max):
+    if t.is_err(x):
+        return x
+    vv = t.vec(x)
+    found = False
+    best = 0.0
+    i = 0
+    while i < len(vv):
+        e = co.to_double(vv[i])
+        if t.is_na(e):
+            if not narm:
+                return t.na()
+        elif e != e:
+            if not narm:
+                return e
+        else:
+            if not found:
+                best = e
+                found = True
+            elif want_max:
+                if e > best:
+                    best = e
+            else:
+                if e < best:
+                    best = e
+        i = i + 1
+    if not found:
+        if want_max:
+            return t.num([float("-inf")])
+        return t.num([float("inf")])
+    return t.num([best])
+
+def ar_cumsum(x):
+    vv = t.vec(x)
+    out = []
+    s = 0.0
+    i = 0
+    while i < len(vv):
+        e = co.to_double(vv[i])
+        if t.is_na(e):
+            s = t.na()
+        elif t.is_na(s):
+            s = t.na()
+        else:
+            s = s + e
+        out.append(s)
+        i = i + 1
+    return t.num(out)
+
+def ar_cumprod(x):
+    vv = t.vec(x)
+    out = []
+    s = 1.0
+    i = 0
+    while i < len(vv):
+        e = co.to_double(vv[i])
+        if t.is_na(e):
+            s = t.na()
+        elif t.is_na(s):
+            s = t.na()
+        else:
+            s = s * e
+        out.append(s)
+        i = i + 1
+    return t.num(out)
+
+def ar_diff(x, lag):
+    vv = co.double_list(x)
+    out = []
+    i = lag
+    while i < len(vv):
+        a = vv[i]
+        b = vv[i - lag]
+        if t.is_na(a) or t.is_na(b):
+            out.append(t.na())
+        else:
+            out.append(a - b)
+        i = i + 1
+    return t.num(out)
+
+def ar_outer(op, a, b):
+    va = co.double_list(a)
+    vb = co.double_list(b)
+    n = len(va)
+    m = len(vb)
+    out = []
+    i = 0
+    while i < n:
+        j = 0
+        while j < m:
+            x = va[i]
+            y = vb[j]
+            if t.is_na(x) or t.is_na(y):
+                out.append(t.na())
+            elif op == "+":
+                out.append(x + y)
+            elif op == "-":
+                out.append(x - y)
+            elif op == "*":
+                out.append(x * y)
+            elif op == "/":
+                if y == 0.0:
+                    out.append(float("inf"))
+                else:
+                    out.append(x / y)
+            elif op == "^":
+                out.append(nm_pow_ar(x, y))
+            j = j + 1
+        i = i + 1
+    res = t.num(out)
+    if n > 0 and m > 0:
+        a2 = t.attr_put(res, "dim", t.intv([n, m]))
+        return a2
+    return res

@@ -8,6 +8,7 @@ Expr *expr_new(Arena *a, ExprKind kind, int line, int col) {
   e->line = line;
   e->col = col;
   e->slot = -1;
+  e->cell = -1;
   return e;
 }
 
@@ -17,6 +18,7 @@ Stmt *stmt_new(Arena *a, StmtKind kind, int line, int col) {
   s->line = line;
   s->col = col;
   s->slot = -1;
+  s->cell = -1;
   return s;
 }
 

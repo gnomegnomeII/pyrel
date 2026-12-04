@@ -1,0 +1,12 @@
+import rgram as g
+t = g.g_tokenize(read_file("scratch/m8.R"))
+i = 0
+while i < len(t):
+    print(t[i])
+    i = i + 1
+print("--- AST ---")
+a = g.pg_parse_file("scratch/m8.R")
+j = 0
+while j < len(a["b"]):
+    print(a["b"][j])
+    j = j + 1

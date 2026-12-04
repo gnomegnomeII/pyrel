@@ -30,44 +30,44 @@ static int run_argv(char **argv) {
 #include "codegen.h"
 #include "driver.h"
 #include "interp.h"
-#include "kasm.h"
-#include "klink.h"
+#include "pyasm.h"
+#include "pylink.h"
 #include "parser.h"
 #include "resolver.h"
 #include "runtime.h"
 
 static const char *g_runtime_lib = NULL;
 
-void K_set_runtime_lib(const char *path) {
+void PYREL_set_runtime_lib(const char *path) {
   g_runtime_lib = path;
 }
 
-#ifndef K_SRC_DIR
-#define K_SRC_DIR "src"
+#ifndef PYREL_SRC_DIR
+#define PYREL_SRC_DIR "src"
 #endif
 
-#ifndef K_EXE_SUFFIX
-#define K_EXE_SUFFIX ".exe"
+#ifndef PYREL_EXE_SUFFIX
+#define PYREL_EXE_SUFFIX ".exe"
 #endif
 
-#ifndef K_PROJECT_DIR
-#define K_PROJECT_DIR "."
+#ifndef PYREL_PROJECT_DIR
+#define PYREL_PROJECT_DIR "."
 #endif
 
-static const char *K_STUB_ASM =
+static const char *PYREL_STUB_ASM =
   ".intel_syntax noprefix\n"
   ".code64\n"
   ".text\n"
-  ".globl k_entry\n"
-  "k_entry:\n"
+  ".globl pyrel_entry\n"
+  "pyrel_entry:\n"
   "push rbp\n"
   "mov rbp, rsp\n"
   "sub rsp, 96\n"
   "call vm_init\n"
   "call GetCommandLineA\n"
   "mov rcx, rax\n"
-  "call K_set_cmdline\n"
-  "call K_install_import\n"
+  "call PYREL_set_cmdline\n"
+  "call PYREL_install_import\n"
   "call http_install\n"
   "call json_install\n"
   "call os_install\n"
@@ -77,9 +77,14 @@ static const char *K_STUB_ASM =
   "call mathx_install\n"
   "call server_install\n"
   "call path_install\n"
+  "call parallel_install\n"
   "xor ecx, ecx\n"
-  "call K_main\n"
-  "xor eax, eax\n"
+  "call PYREL_main\n"
+  /* Returning from the entry point skips the CRT exit path: no atexit hook
+     runs and nothing flushes. Parallel workers parked in a condition-variable
+     wait then deadlock the image teardown, so go through exit(). */
+  "xor ecx, ecx\n"
+  "call exit\n"
   "mov rsp, rbp\n"
   "pop rbp\n"
   "ret\n"
@@ -117,10 +122,10 @@ static char *read_file(const char *path, size_t *len) {
   return buf;
 }
 
-int K_load(const char *path, Arena *a, Program **out) {
+int PYREL_load(const char *path, Arena *a, Program **out) {
   char *src = read_file(path, NULL);
   if (!src) {
-    fprintf(stderr, "k: cannot read '%s'\n", path);
+    fprintf(stderr, "pyrel: cannot read '%s'\n", path);
     return 0;
   }
   Parser parser;
@@ -132,11 +137,11 @@ int K_load(const char *path, Arena *a, Program **out) {
   return 1;
 }
 
-int K_emit_asm(Program *p, const char *path) {
+int PYREL_emit_asm(Program *p, const char *path) {
   char *text = cg_generate(p);
   FILE *f = fopen(path, "wb");
   if (!f) {
-    fprintf(stderr, "k: cannot write '%s'\n", path);
+    fprintf(stderr, "pyrel: cannot write '%s'\n", path);
     free(text);
     return 0;
   }
@@ -146,21 +151,17 @@ int K_emit_asm(Program *p, const char *path) {
   return 1;
 }
 
-static char *with_suffix(const char *path, const char *suffix) {
-  return xstrfmt("%s%s", path, suffix);
-}
-
-int K_link_object(const unsigned char *obj, size_t obj_len, const char *outpath) {
+int PYREL_link_object(const unsigned char *obj, size_t obj_len, const char *outpath) {
   char err[512];
   err[0] = 0;
   unsigned char *stub = NULL;
   size_t stub_len = 0;
-  if (!kasm_assemble_buffer(K_STUB_ASM, &stub, &stub_len, err, sizeof(err))) {
-    fprintf(stderr, "k: stub: %s\n", err);
+  if (!pyasm_assemble_buffer(PYREL_STUB_ASM, &stub, &stub_len, err, sizeof(err))) {
+    fprintf(stderr, "pyrel: stub: %s\n", err);
     return 0;
   }
 
-  KObjInput in[2];
+  PyrelObjInput in[2];
   in[0].data = stub;
   in[0].len = stub_len;
   in[1].data = obj;
@@ -168,30 +169,30 @@ int K_link_object(const unsigned char *obj, size_t obj_len, const char *outpath)
 
   int ok;
   if (g_runtime_lib) {
-    ok = klink_link_archive(in, 2, g_runtime_lib, outpath, err, sizeof(err));
+    ok = pylink_link_archive(in, 2, g_runtime_lib, outpath, err, sizeof(err));
   } else {
-    ok = klink_link(in, 2, outpath, err, sizeof(err));
+    ok = pylink_link(in, 2, outpath, err, sizeof(err));
   }
-  if (!ok) fprintf(stderr, "k: link: %s\n", err);
-  kasm_free(stub);
+  if (!ok) fprintf(stderr, "pyrel: link: %s\n", err);
+  pyasm_free(stub);
   return ok;
 }
 
-int K_build(Program *p, const char *outpath) {
+int PYREL_build(Program *p, const char *outpath) {
   char *text = cg_generate(p);
   if (!text) return 0;
   unsigned char *obj = NULL;
   size_t obj_len = 0;
   char err[512];
   err[0] = 0;
-  if (!kasm_assemble_buffer(text, &obj, &obj_len, err, sizeof(err))) {
-    fprintf(stderr, "k: assemble: %s\n", err);
+  if (!pyasm_assemble_buffer(text, &obj, &obj_len, err, sizeof(err))) {
+    fprintf(stderr, "pyrel: assemble: %s\n", err);
     free(text);
     return 0;
   }
   free(text);
-  int ok = K_link_object(obj, obj_len, outpath);
-  kasm_free(obj);
+  int ok = PYREL_link_object(obj, obj_len, outpath);
+  pyasm_free(obj);
   return ok;
 }
 
@@ -214,9 +215,9 @@ static void remove_file(const char *path) {
   }
 }
 
-int K_run_native(Program *p) {
-  char *out = xstrfmt("K_run_%ld%s", current_pid(), K_EXE_SUFFIX);
-  int built = K_build(p, out);
+int PYREL_run_native(Program *p) {
+  char *out = xstrfmt("pyrel_run_%ld%s", current_pid(), PYREL_EXE_SUFFIX);
+  int built = PYREL_build(p, out);
   int code = 0;
   if (built) {
     char *args[] = {out, NULL};
@@ -226,11 +227,11 @@ int K_run_native(Program *p) {
   free(out);
   if (!built) return 0;
   if (code < 0) {
-    fprintf(stderr, "k: program terminated abnormally (0x%08X)\n", (unsigned)code);
+    fprintf(stderr, "pyrel: program terminated abnormally (0x%08X)\n", (unsigned)code);
     return 0;
   }
   if (code != 0) {
-    fprintf(stderr, "k: program exited with status %d\n", code);
+    fprintf(stderr, "pyrel: program exited with status %d\n", code);
     return 0;
   }
   return 1;
@@ -246,21 +247,21 @@ static int file_exists(const char *path) {
 }
 
 static char *find_module(const char *name) {
-  char *local = xstrfmt("%s.k", name);
+  char *local = xstrfmt("%s.pyl", name);
   if (file_exists(local)) return local;
   free(local);
 
-  const char *home = getenv("K_HOME");
+  const char *home = getenv("PYREL_HOME");
   if (home) {
-    char *installed = xstrfmt("%s/stdlib/%s.k", home, name);
+    char *installed = xstrfmt("%s/stdlib/%s.pyl", home, name);
     if (file_exists(installed)) return installed;
     free(installed);
   }
-  char *stdlib = xstrfmt("%s/stdlib/%s.k", K_PROJECT_DIR, name);
+  char *stdlib = xstrfmt("%s/stdlib/%s.pyl", PYREL_PROJECT_DIR, name);
   if (file_exists(stdlib)) return stdlib;
   free(stdlib);
 
-  const char *search = getenv("K_PATH");
+  const char *search = getenv("PYREL_PATH");
   if (search) {
 #ifdef _WIN32
     const char sep = ';';
@@ -273,7 +274,7 @@ static char *find_module(const char *name) {
       size_t n = end ? (size_t)(end - p) : strlen(p);
       if (n) {
         char *dir = xstrndup(p, n);
-        char *candidate = xstrfmt("%s/%s.k", dir, name);
+        char *candidate = xstrfmt("%s/%s.pyl", dir, name);
         if (file_exists(candidate)) {
           free(dir);
           return candidate;
@@ -297,7 +298,7 @@ static Value import_module(const char *name) {
   Arena arena;
   memset(&arena, 0, sizeof(arena));
   Program *p = NULL;
-  if (!K_load(path, &arena, &p)) {
+  if (!PYREL_load(path, &arena, &p)) {
     free(path);
     rt_fatal("cannot load module '%s'", name);
   }
@@ -309,6 +310,6 @@ static Value import_module(const char *name) {
   return mod;
 }
 
-void K_install_import(void) {
+void PYREL_install_import(void) {
   g_import_module = import_module;
 }

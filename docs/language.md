@@ -1,4 +1,4 @@
-# k language reference
+# Pyrel reference
 
 ## Values
 
@@ -128,7 +128,7 @@ OS helpers: `os_cwd`, `os_chdir`, `os_getenv`, `os_system`, `os_list_dir`,
 
 ### tensrFlow
 
-`stdlib/tensrflow.k` is a small numeric library written in k:
+`stdlib/tensrflow.pyl` is a small numeric library written in Pyrel:
 
 ```python
 import tensrflow as tf
@@ -148,13 +148,13 @@ Runtime values live in a fixed static bump region. There is no per-object heap
 allocation, no freeing of live objects and no garbage collector, so object
 references cannot dangle. Memory use grows monotonically up to the region size.
 
-Source modules are `.k` files found in:
+Source modules are `.pyl` files found in:
 
 1. the current directory,
 2. `stdlib/` beside the compiler,
-3. directories in `K_PATH`.
+3. directories in `PYREL_PATH`.
 
-The `stdlib/` directory ships `strings.k`, `lists.k` and `stats.k`.
+The `stdlib/` directory ships `strings.pyl`, `lists.pyl` and `stats.pyl`.
 
 ## HTTP
 
@@ -169,17 +169,17 @@ Plain HTTP uses native sockets; HTTPS is delegated to the system `curl`.
 ## Command line
 
 ```
-k run file.k [--backend=interp|native]
-k build file.k [-o output]
-k emit file.k [-o output.s]
-k test file.k [more.k ...]
-k repl
-k check file.k
-k fmt file.k [-o output]
+pyrel run file.pyl [--backend=interp|native]
+pyrel build file.pyl [-o output]
+pyrel emit file.pyl [-o output.s]
+pyrel test file.pyl [more.pyl ...]
+pyrel repl
+pyrel check file.pyl
+pyrel fmt file.pyl [-o output]
 ```
 
-`k check` warns about unreachable statements, self-assignment, constant
-conditions and division by literal zero. `k fmt` reprints a parsed program with
+`pyrel check` warns about unreachable statements, self-assignment, constant
+conditions and division by literal zero. `pyrel fmt` reprints a parsed program with
 consistent indentation.
 
 Additional builtins: `regex_match`, `regex_find`, `csv_parse`, `csv_stringify`,

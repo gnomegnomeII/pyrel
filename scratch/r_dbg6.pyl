@@ -1,0 +1,19 @@
+import reval as ev
+import rprint as pr
+
+def show(src):
+    r = ev.ev_run(src)
+    if type(r) == "dict" and r["t"] == "err":
+        print("ERR " + src + " :: " + r["m"])
+    else:
+        print(src + "  ==>")
+        print(pr.pr_show(r, 7))
+
+def main():
+    ev.ev_install(ev.ev_global())
+    show("m <- matrix(1:6, nrow=2)")
+    show("t(m)")
+    show("dim(t(m))")
+    show("t(m) %*% c(1,1)")
+
+main()

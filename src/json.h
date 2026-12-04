@@ -1,5 +1,5 @@
-#ifndef K_JSON_H
-#define K_JSON_H
+#ifndef PYREL_JSON_H
+#define PYREL_JSON_H
 
 #include "runtime.h"
 

@@ -1,5 +1,5 @@
-#ifndef K_IRGEN_H
-#define K_IRGEN_H
+#ifndef PYREL_IRGEN_H
+#define PYREL_IRGEN_H
 
 #include "ast.h"
 #include "ir.h"

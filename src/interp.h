@@ -1,5 +1,5 @@
-#ifndef K_INTERP_H
-#define K_INTERP_H
+#ifndef PYREL_INTERP_H
+#define PYREL_INTERP_H
 
 #include "ast.h"
 #include "runtime.h"

@@ -1,0 +1,22 @@
+import time
+
+def main():
+    n = 2000000
+    best = 0
+    s = 0
+    rep = 0
+    while rep < 5:
+        t0 = time.nanos()
+        s = 0
+        i = 0
+        while i < n:
+            s = (s * 31 + i) % 1000003
+            i = i + 1
+        d = time.nanos() - t0
+        if rep == 0 or d < best:
+            best = d
+        rep = rep + 1
+    print("result " + str(s))
+    print("us " + str(best / 1000))
+
+main()

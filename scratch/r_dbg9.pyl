@@ -1,0 +1,15 @@
+import reval as ev
+import rprint as pr
+import rsubset as ss
+import rtypes as t
+
+def main():
+    ev.ev_install(ev.ev_global())
+    m = ev.ev_run("matrix(1:6, nrow=2)")
+    print(pr.pr_show(m, 7))
+    idxs = t.listv([t.num([1.0]), t.num([2.0])])
+    print("idxs ok")
+    r = ss.ss_get_matrix(m, idxs, True)
+    print(pr.pr_show(r, 7))
+
+main()

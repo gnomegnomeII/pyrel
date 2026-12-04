@@ -1,0 +1,86 @@
+import sys
+import reval as ev
+import rgram as g
+import rprint as pr
+import rtypes as t
+import rchar as ch
+
+def main():
+    ev.ev_install(ev.ev_global())
+    args = sys.argv
+    code = ""
+    path = ""
+    i = 2
+    while i < len(args):
+        a = args[i]
+        if a == "-e":
+            if i + 1 < len(args):
+                code = args[i + 1]
+                i = i + 1
+        elif a == "--vanilla" or a == "--quiet" or a == "-q":
+            i = i + 1
+        elif a == "-f":
+            if i + 1 < len(args):
+                path = args[i + 1]
+                i = i + 1
+        elif ch.c_ends(a, ".R") or ch.c_ends(a, ".r"):
+            path = a
+        i = i + 1
+    if code != "":
+        run_text(code)
+        return
+    if path != "":
+        if not file_exists(path):
+            print("Error: cannot open file '" + path + "': No such file or directory")
+            return
+        run_text(read_file(path))
+        return
+    repl()
+
+def run_text(txt):
+    blk = g.pg_parse(txt)
+    i = 0
+    while i < len(blk["b"]):
+        node = blk["b"][i]
+        r = ev.ev_eval(node, ev.ev_global())
+        if t.is_err(r):
+            print("Error: " + r["m"])
+            return
+        if visible(node, r):
+            print(pr.pr_show(r, 7))
+        i = i + 1
+
+def visible(node, r):
+    if t.is_null(r):
+        return False
+    if node["k"] == "call":
+        nm = call_name(node)
+        if nm == "<-" or nm == "=" or nm == "->" or nm == "assign":
+            return False
+        if nm == "print" or nm == "cat" or nm == "message" or nm == "warning":
+            return False
+        if nm == "writeLines" or nm == "invisible" or nm == "str" or nm == "source":
+            return False
+    return True
+
+def call_name(node):
+    fn = node["fn"]
+    if type(fn) == "dict" and "k" in fn:
+        if fn["k"] == "sym":
+            return fn["s"]
+        if fn["k"] == "op":
+            return fn["o"]
+    return ""
+
+def repl():
+    print("R version 4.4.0 (K port) -- pyrel native")
+    while True:
+        line = input("> ")
+        if line == "":
+            continue
+        if line == "q()" or line == "quit()":
+            print("")
+            return
+        run_text(line)
+
+main()

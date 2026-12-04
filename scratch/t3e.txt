@@ -1,0 +1,26 @@
+[par] creating thread
+[par] create returned
+[par] creating thread
+[par] worker start
+[par] create returned
+[par] creating thread
+[par] worker init ok
+[par] wait_go
+[par] create returned
+[par] creating thread
+[par] worker start
+[par] worker init ok
+[par] create returned
+[par] creating thread
+[par] worker start
+[par] worker init ok
+[par] worker start
+[par] create returned
+[par] worker start
+[par] worker init ok
+[par] worker init ok
+[par] workers returning
+[par] wait_go
+[par] wait_go
+[par] wait_go
+[par] wait_go

@@ -1,10 +1,12 @@
 #include "lexer.h"
 
+#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "safe.h"
 #include "util.h"
 
 typedef struct {
@@ -147,6 +149,14 @@ static void read_number(Lexer *l) {
     }
   }
   char *text = xstrndup(l->src + start, l->pos - start);
+  if (!is_float) {
+    /* A literal past 2^63 - 1 has no integer form; keep the float value
+       instead of letting strtoll saturate into a different number. */
+    errno = 0;
+    long long probe = strtoll(text, NULL, 10);
+    if (errno == ERANGE) is_float = 1;
+    else if (!pyrel_int_fits((int64_t)probe)) is_float = 1;
+  }
   push(l, is_float ? TK_FLOAT : TK_NUMBER);
   Token *t = &l->items[l->len - 1];
   t->text = text;

@@ -17,7 +17,7 @@ static Value bi_os_getenv(int argc, Value *args) {
   char *name = rt_to_cstr(args[0]);
   const char *value = getenv(name);
   free(name);
-  if (!value) return K_NONE;
+  if (!value) return PYREL_NONE;
   return rt_string_make(value, strlen(value));
 }
 
@@ -42,7 +42,7 @@ static Value bi_os_chdir(int argc, Value *args) {
   int ok = chdir(path) == 0;
 #endif
   free(path);
-  return ok ? K_TRUE : K_FALSE;
+  return ok ? PYREL_TRUE : PYREL_FALSE;
 }
 
 static Value bi_os_system(int argc, Value *args) {
@@ -105,7 +105,7 @@ static Value bi_os_remove(int argc, Value *args) {
   char *path = rt_to_cstr(args[0]);
   int ok = remove(path) == 0;
   free(path);
-  return ok ? K_TRUE : K_FALSE;
+  return ok ? PYREL_TRUE : PYREL_FALSE;
 }
 
 static Value bi_os_sleep(int argc, Value *args) {
@@ -116,7 +116,7 @@ static Value bi_os_sleep(int argc, Value *args) {
 #else
   usleep(ms * 1000);
 #endif
-  return K_NONE;
+  return PYREL_NONE;
 }
 
 void os_install(void) {

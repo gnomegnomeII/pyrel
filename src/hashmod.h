@@ -1,5 +1,5 @@
-#ifndef K_HASH_H
-#define K_HASH_H
+#ifndef PYREL_HASH_H
+#define PYREL_HASH_H
 
 #include "runtime.h"
 

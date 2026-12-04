@@ -1,0 +1,27 @@
+import parallel
+import time
+
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+def main():
+    jobs = []
+    i = 0
+    while i < 96:
+        jobs.append(22)
+        i = i + 1
+    t0 = time.ticks()
+    seq = 0
+    k = 0
+    while k < len(jobs):
+        seq = seq + fib(jobs[k])
+        k = k + 1
+    t1 = time.ticks()
+    par = parallel.reduce(lambda a, b: a + b, parallel.map(fib, jobs), 0)
+    t2 = time.ticks()
+    print("sum " + str(seq) + " " + str(par))
+    print("seq ms " + str(int(t1 - t0)) + " par ms " + str(int(t2 - t1)))
+
+main()

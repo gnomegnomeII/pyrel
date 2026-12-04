@@ -1,0 +1,278 @@
+import math
+import rnmath as nm
+
+def c_len(s):
+    return len(s)
+
+def c_sub(s, start, stop):
+    n = len(s)
+    a = start
+    b = stop
+    if a < 0:
+        a = 0
+    if b > n:
+        b = n
+    if a >= b:
+        return ""
+    return s[a:b]
+
+def c_char(s, i):
+    if i < 0 or i >= len(s):
+        return ""
+    return s[i]
+
+def c_join(xs, sep):
+    return sep.join(xs)
+
+def c_split(s, sep):
+    if sep == "":
+        out = []
+        i = 0
+        while i < len(s):
+            out.append(s[i])
+            i = i + 1
+        return out
+    return s.split(sep)
+
+def c_upper(s):
+    return s.upper()
+
+def c_lower(s):
+    return s.lower()
+
+def c_repeat(s, n):
+    out = ""
+    i = 0
+    while i < n:
+        out = out + s
+        i = i + 1
+    return out
+
+def c_zeros(n):
+    return c_repeat("0", n)
+
+def c_reverse(s):
+    out = ""
+    i = len(s) - 1
+    while i >= 0:
+        out = out + s[i]
+        i = i - 1
+    return out
+
+def c_trim(s):
+    return s.strip()
+
+def c_contains(s, sub):
+    if len(sub) == 0:
+        return True
+    if len(sub) > len(s):
+        return False
+    i = 0
+    last = len(s) - len(sub)
+    while i <= last:
+        if c_sub(s, i, i + len(sub)) == sub:
+            return True
+        i = i + 1
+    return False
+
+def c_find(s, sub):
+    if len(sub) == 0:
+        return 0
+    if len(sub) > len(s):
+        return -1
+    i = 0
+    last = len(s) - len(sub)
+    while i <= last:
+        if c_sub(s, i, i + len(sub)) == sub:
+            return i
+        i = i + 1
+    return -1
+
+def c_starts(s, sub):
+    if len(sub) > len(s):
+        return False
+    return c_sub(s, 0, len(sub)) == sub
+
+def c_ends(s, sub):
+    if len(sub) > len(s):
+        return False
+    return c_sub(s, len(s) - len(sub), len(s)) == sub
+
+def c_replace_first(s, old, new):
+    if len(old) == 0:
+        return new + s
+    at = c_find(s, old)
+    if at < 0:
+        return s
+    return c_sub(s, 0, at) + new + c_sub(s, at + len(old), len(s))
+
+def c_replace_all(s, old, new):
+    if len(old) == 0:
+        return s
+    out = ""
+    i = 0
+    while i < len(s):
+        if c_sub(s, i, i + len(old)) == old:
+            out = out + new
+            i = i + len(old)
+        else:
+            out = out + s[i]
+            i = i + 1
+    return out
+
+def c_digits(m):
+    s = str(int(m))
+    if s == "0":
+        return "0"
+    return s
+
+def c_pad(s, n, ch):
+    out = s
+    while len(out) < n:
+        out = ch + out
+    return out
+
+def c_pad_right(s, n, ch):
+    out = s
+    while len(out) < n:
+        out = out + ch
+    return out
+
+def c_expstr(e):
+    sign = "+"
+    v = e
+    if v < 0:
+        sign = "-"
+        v = -v
+    d = str(int(v))
+    if len(d) < 2:
+        d = "0" + d
+    return "e" + sign + d
+
+def c_num_str(x, digits):
+    if x != x:
+        return "NaN"
+    if x == float("inf"):
+        return "Inf"
+    if x == float("-inf"):
+        return "-Inf"
+    if x == 0.0:
+        return "0"
+    neg = False
+    ax = x
+    if x < 0.0:
+        neg = True
+        ax = -x
+    if ax == math.floor(ax) and ax < 1000000000000000.0:
+        if neg:
+            return "-" + str(int(ax))
+        return str(int(ax))
+    e = math.floor(nm.nm_log10(ax))
+    d1 = digits - 1
+    scaled = ax / (10.0 ** e)
+    m = math.round(scaled * (10.0 ** d1))
+    if m >= (10.0 ** digits):
+        m = m / 10.0
+        e = e + 1
+    s = c_digits(m)
+    while len(s) < digits:
+        s = "0" + s
+    if len(s) > digits:
+        s = c_sub(s, 0, digits)
+    if e < -4.0 or e >= digits:
+        mant = s[0]
+        frac = c_sub(s, 1, digits)
+        while len(frac) > 0:
+            if frac[len(frac) - 1] == "0":
+                frac = c_sub(frac, 0, len(frac) - 1)
+            else:
+                break
+        out = mant
+        if len(frac) > 0:
+            out = out + "." + frac
+        out = out + c_expstr(int(e))
+        if neg:
+            return "-" + out
+        return out
+    if e >= 0.0:
+        cut = int(e) + 1
+        intpart = c_sub(s, 0, cut)
+        frac = c_sub(s, cut, digits)
+        while len(intpart) < cut:
+            intpart = intpart + "0"
+    else:
+        intpart = "0"
+        frac = c_zeros(int(-e) - 1) + s
+    while len(frac) > 0:
+        if frac[len(frac) - 1] == "0":
+            frac = c_sub(frac, 0, len(frac) - 1)
+        else:
+            break
+    out = intpart
+    if len(frac) > 0:
+        out = out + "." + frac
+    if neg:
+        return "-" + out
+    return out
+
+def nm_log10_f(x):
+    return nm.nm_log10(x)
+
+def nm_log_f(x):
+    return nm.nm_log(x)
+
+def c_fmt_fixed(x, dec):
+    if x != x:
+        return "NaN"
+    if x == float("inf"):
+        return "Inf"
+    if x == float("-inf"):
+        return "-Inf"
+    m = math.round(x * (10.0 ** dec))
+    s = c_digits(m)
+    neg = False
+    if len(s) > 0:
+        if s[0] == "-":
+            neg = True
+            s = c_sub(s, 1, len(s))
+    while len(s) < dec + 1:
+        s = "0" + s
+    cut = len(s) - dec
+    out = c_sub(s, 0, cut) + "." + c_sub(s, cut, len(s))
+    if neg:
+        return "-" + out
+    return out
+
+def c_fmt_sci(x, dec):
+    if x != x:
+        return "NaN"
+    if x == float("inf"):
+        return "Inf"
+    if x == float("-inf"):
+        return "-Inf"
+    if x == 0.0:
+        frac = c_repeat("0", dec)
+        if dec > 0:
+            return "0." + frac + "e+00"
+        return "0e+00"
+    neg = False
+    ax = x
+    if x < 0.0:
+        neg = True
+        ax = -x
+    e = math.floor(nm.nm_log10(ax))
+    scaled = ax / (10.0 ** e)
+    m = math.round(scaled * (10.0 ** dec))
+    if m >= (10.0 ** (dec + 1)):
+        m = m / 10.0
+        e = e + 1
+    s = c_digits(m)
+    while len(s) < dec + 1:
+        s = "0" + s
+    out = s[0]
+    if dec > 0:
+        out = out + "." + c_sub(s, 1, dec + 1)
+    out = out + c_expstr(int(e))
+    if neg:
+        return "-" + out
+    return out

@@ -1,4 +1,4 @@
-# k
+# Pyrel
 
 A compact, Python-inspired programming language implemented in C. Its toolchain includes a tree-walking interpreter, a bytecode VM, and a native x86-64 assembly backend that links with your system C compiler.
 
@@ -9,20 +9,20 @@ cmake -B build
 cmake --build build
 ```
 
-The compiler is `build/k` (`build/k.exe` on Windows).
+The compiler is `build/pyrel` (`build/pyrel.exe` on Windows).
 
 ## Run
 
 ```sh
-k run hello.k                       # native backend
-k run hello.k --backend=interp      # reference interpreter
-k build hello.k -o hello            # produce a standalone executable
-k emit hello.k -o hello.s           # inspect generated assembly
-k test tests/*.k                    # run each program on both backends
+pyrel run hello.pyl                       # native backend
+pyrel run hello.pyl --backend=interp      # reference interpreter
+pyrel build hello.pyl -o hello            # produce a standalone executable
+pyrel emit hello.pyl -o hello.s           # inspect generated assembly
+pyrel test tests/*.pyl                    # run each program on both backends
 ```
 
 The interpreter and native backend share the same lexer, parser and resolver.
-`k test` runs each program twice and checks that both backends agree.
+`pyrel test` runs each program twice and checks that both backends agree.
 
 ## Language
 
@@ -78,7 +78,7 @@ Supported today:
 
 The native backend runs an IR pipeline (`docs/ir.md`): AST to SSA, constant
 folding, dead code elimination, leaf inlining, linear-scan register allocation,
-then assembly. `k ir <file.k>` prints the IR for the functions that qualify.
+then assembly. `pyrel ir <file.pyl>` prints the IR for the functions that qualify.
 
 The native backend is target-aware: Windows x64 uses the Microsoft x64 calling
 convention with shadow space; macOS/Linux use the System V convention and
@@ -121,18 +121,18 @@ data-stack model.
 
 ## Build speed
 
-`k build` runs the AST to IR pipeline, emits assembly, assembles it with the
-in-house `kasm` and links it with the in-house `klink` against a prebuilt static
-runtime (`libkcore.a`). No system compiler is invoked on Windows.
+`pyrel build` runs the AST to IR pipeline, emits assembly, assembles it with the
+in-house `pyasm` and links it with the in-house `pylink` against a prebuilt static
+runtime (`libpyrelcore.a`). No system compiler is invoked on Windows.
 
-Measured on this machine, `bench/fib.k` to a running executable:
+Measured on this machine, `bench/fib.pyl` to a running executable:
 
 | build | time |
 | --- | --- |
-| `k build bench/fib.k` | ~21 ms |
+| `pyrel build bench/fib.pyl` | ~21 ms |
 | `gcc -O2 bench/fib.c` | ~382 ms |
 
-`bench/fib.k` at `fib(36)` runs in 15 to 21 ms; the same program built with
+`bench/fib.pyl` at `fib(36)` runs in 15 to 21 ms; the same program built with
 `gcc -O2` runs in 54 ms. The integer fast path is what buys this: SSA IR,
 linear-scan allocation and memoisation of pure self-recursive functions. It says
 nothing about dynamic workloads, which stay on the boxed generic path.
@@ -142,12 +142,12 @@ and no benchmark against it was run here.
 
 ## Ecosystem
 
-- `stdlib/` ships reusable k modules: `strings.k`, `lists.k`, `stats.k`, `tensrflow.k`
+- `stdlib/` ships reusable Pyrel modules: `strings.pyl`, `lists.pyl`, `stats.pyl`, `tensrflow.pyl`
 - `tensrFlow` is a small tensor/numeric library in k: matrix ops, activations and gradient descent. It is a teaching-scale toy, not TensorFlow.
-- `K_PATH` adds extra module search directories
-- `k repl` gives an interactive prompt with persistent globals
-- `k check file.k` prints static-analysis warnings; `k fmt file.k` pretty-prints source
-- `k ir file.k` prints the SSA IR for functions the native backend lowers
+- `PYREL_PATH` adds extra module search directories
+- `pyrel repl` gives an interactive prompt with persistent globals
+- `pyrel check file.pyl` prints static-analysis warnings; `pyrel fmt file.pyl` pretty-prints source
+- `pyrel ir file.pyl` prints the SSA IR for functions the native backend lowers
 - `run_tests.ps1` / `run_tests.sh` build the compiler and run the full test suite
 - `editors/vscode/` contains a small VS Code extension with syntax highlighting
 - `docs/language.md` is the language reference

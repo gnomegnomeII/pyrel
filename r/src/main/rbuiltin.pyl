@@ -1,0 +1,923 @@
+import math
+import rtypes as t
+import rvec as v
+import rcoerce as co
+import rchar as ch
+import rseq as sq
+import rattr as at
+import rarith as ar
+import rnmath as nm
+
+def rb_arg(args, nms, key, idx, dflt):
+    i = 0
+    while i < len(args):
+        if i < len(nms):
+            if nms[i] == key:
+                return args[i]
+        i = i + 1
+    if idx >= 0 and idx < len(args):
+        return args[idx]
+    return dflt
+
+def rb_has(args, nms, key):
+    i = 0
+    while i < len(args):
+        if i < len(nms):
+            if nms[i] == key:
+                return True
+        i = i + 1
+    return False
+
+def rb_map1(x, f):
+    tt = t.tag(x)
+    if tt == "null":
+        return t.num([])
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+        else:
+            out.append(f(co.to_double(e)))
+        i = i + 1
+    return t.atomic("num", out, t.att(x))
+
+def rb_map2(x, y, f):
+    tt = t.tag(x)
+    if tt == "null":
+        x = t.num([])
+    if t.tag(y) == "null":
+        y = t.num([])
+    vx = t.vec(x)
+    vy = t.vec(y)
+    n = len(vx)
+    if len(vy) > n:
+        n = len(vy)
+    out = []
+    if n == 0:
+        return t.num([])
+    rx = v.v_rep(vx, n)
+    ry = v.v_rep(vy, n)
+    i = 0
+    while i < n:
+        a = rx[i]
+        b = ry[i]
+        if t.is_na(a) or t.is_na(b):
+            out.append(t.na())
+        else:
+            out.append(f(co.to_double(a), co.to_double(b)))
+        i = i + 1
+    return t.atomic("num", out, t.att(x))
+
+def rb_sqrt(x):
+    return rb_map1(x, rb_sqrt1)
+
+def rb_sqrt1(a):
+    if a < 0.0:
+        return float("nan")
+    return math.sqrt(a)
+
+def rb_exp(x):
+    return rb_map1(x, nm.nm_exp)
+
+def rb_log(x, base):
+    if base == None:
+        return rb_map1(x, rb_log1)
+    return rb_map1(x, rb_logb1)
+
+def rb_log1(a):
+    return nm.nm_log(a)
+
+def rb_logb1(a):
+    return nm.nm_log(a)
+
+def rb_log10(x):
+    return rb_map1(x, nm.nm_log10)
+
+def rb_log2(x):
+    return rb_map1(x, nm.nm_log2)
+
+def rb_sin(x):
+    return rb_map1(x, nm.nm_sin)
+
+def rb_cos(x):
+    return rb_map1(x, nm.nm_cos)
+
+def rb_tan(x):
+    return rb_map1(x, nm.nm_tan)
+
+def rb_asin(x):
+    return rb_map1(x, nm.nm_asin)
+
+def rb_acos(x):
+    return rb_map1(x, nm.nm_acos)
+
+def rb_atan(x):
+    return rb_map1(x, nm.nm_atan)
+
+def rb_atan2(y, x):
+    return rb_map2(y, x, nm.nm_atan2)
+
+def rb_sinh(x):
+    return rb_map1(x, nm.nm_sinh)
+
+def rb_cosh(x):
+    return rb_map1(x, nm.nm_cosh)
+
+def rb_tanh(x):
+    return rb_map1(x, nm.nm_tanh)
+
+def rb_gamma(x):
+    return rb_map1(x, nm.nm_gamma)
+
+def rb_lgamma(x):
+    return rb_map1(x, nm.nm_lgamma)
+
+def rb_digamma(x):
+    return rb_map1(x, nm.nm_digamma)
+
+def rb_trigamma(x):
+    return rb_map1(x, nm.nm_trigamma)
+
+def rb_abs(x):
+    return rb_map1(x, rb_abs1)
+
+def rb_abs1(a):
+    if a < 0.0:
+        return -a
+    return a
+
+def rb_floor(x):
+    return rb_map1(x, math.floor)
+
+def rb_ceiling(x):
+    return rb_map1(x, math.ceil)
+
+def rb_trunc(x):
+    return rb_map1(x, nm.nm_trunc)
+
+def rb_round(x, digits):
+    return rb_map1(x, rb_round1)
+
+def rb_round1(a):
+    return nm.nm_round(a, 0)
+
+def rb_round_d(x, digits):
+    vals = t.vec(x)
+    out = []
+    d = int(digits)
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+        else:
+            out.append(nm.nm_round(co.to_double(e), d))
+        i = i + 1
+    return t.atomic("num", out, t.att(x))
+
+def rb_signif(x, digits):
+    vals = t.vec(x)
+    out = []
+    d = int(digits)
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+        else:
+            out.append(nm.nm_signif(co.to_double(e), d))
+        i = i + 1
+    return t.atomic("num", out, t.att(x))
+
+def rb_common_type(cur, x):
+    tx = t.tag(x)
+    if tx == "null":
+        return cur
+    if tx == "list":
+        return "list"
+    if tx == "na":
+        return cur
+    if tx == "err":
+        return cur
+    if cur == "list":
+        return "list"
+    if cur == "chr" or tx == "chr":
+        return "chr"
+    if cur == "num" or tx == "num":
+        return "num"
+    if cur == "int" or tx == "int":
+        return "int"
+    return "lgl"
+
+def rb_c(args, nms):
+    tt = ""
+    i = 0
+    while i < len(args):
+        tt = rb_common_type(tt, args[i])
+        i = i + 1
+    if tt == "":
+        tt = "null"
+    elems = []
+    enames = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        tagi = ""
+        if i < len(nms):
+            tagi = nms[i]
+        if t.tag(a) == "null":
+            i = i + 1
+        else:
+            vals = t.vec(a)
+            nms_a = t.names_of(a)
+            j = 0
+            while j < len(vals):
+                if tt == "list":
+                    elems.append(vals[j])
+                else:
+                    elems.append(co.to_tag(vals[j], tt))
+                if nms_a != None:
+                    nl = t.vec(nms_a)
+                    if j < len(nl):
+                        enames.append(str(nl[j]))
+                    else:
+                        enames.append("")
+                elif tagi != "":
+                    enames.append(tagi)
+                else:
+                    enames.append("")
+                j = j + 1
+            i = i + 1
+    if tt == "null":
+        return t.null()
+    res = t.atomic(tt, elems, {})
+    anyname = False
+    i = 0
+    while i < len(enames):
+        if enames[i] != "":
+            anyname = True
+        i = i + 1
+    if anyname:
+        res = t.attr_put(res, "names", t.chr(enames))
+    return res
+
+def rb_list(args, nms):
+    vals = []
+    enames = []
+    i = 0
+    while i < len(args):
+        vals.append(args[i])
+        if i < len(nms):
+            enames.append(nms[i])
+        else:
+            enames.append("")
+        i = i + 1
+    res = t.listv(vals)
+    anyname = False
+    i = 0
+    while i < len(enames):
+        if enames[i] != "":
+            anyname = True
+        i = i + 1
+    if anyname:
+        res = t.attr_put(res, "names", t.chr(enames))
+    return res
+
+def rb_length(x):
+    return t.intv([t.length_of(x)])
+
+def rb_nchar(x):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+        else:
+            out.append(len(co.to_chr_elem(e)))
+        i = i + 1
+    return t.intv(out)
+
+def rb_paste(args, nms):
+    sepv = " "
+    collapse = None
+    keep = []
+    kn = []
+    i = 0
+    while i < len(args):
+        nm0 = ""
+        if i < len(nms):
+            nm0 = nms[i]
+        if nm0 == "sep":
+            sepv = co.to_chr_elem(t.vec(args[i])[0])
+        elif nm0 == "collapse":
+            collapse = args[i]
+        else:
+            keep.append(args[i])
+            kn.append(nm0)
+        i = i + 1
+    n = 0
+    i = 0
+    while i < len(keep):
+        l = t.length_of(keep[i])
+        if l > n:
+            n = l
+        i = i + 1
+    if n == 0:
+        n = 0
+    pieces = []
+    if len(keep) == 0:
+        pieces.append("")
+    j = 0
+    while j < n:
+        line = ""
+        i = 0
+        while i < len(keep):
+            if i > 0:
+                line = line + sepv
+            a = keep[i]
+            vals = t.vec(a)
+            if len(vals) > 0:
+                line = line + co.to_chr_elem(vals[j % len(vals)])
+            i = i + 1
+        pieces.append(line)
+        j = j + 1
+    if collapse != None:
+        return t.chr([ch.c_join(pieces, co.to_chr_elem(t.vec(collapse)[0]))])
+    return t.chr(pieces)
+
+def rb_format_one(fmt, val):
+    if ch.c_contains(fmt, "%d") or ch.c_contains(fmt, "%i"):
+        x = co.to_int_elem(val)
+        if t.is_na(x):
+            return "NA"
+        return str(int(x))
+    if ch.c_contains(fmt, "%s"):
+        return co.to_chr_elem(val)
+    if ch.c_contains(fmt, "%g"):
+        return ch.c_num_str(co.to_double(val), 7)
+    if ch.c_contains(fmt, "%f"):
+        return ch.c_fmt_fixed(co.to_double(val), 6)
+    if ch.c_contains(fmt, "%e"):
+        return ch.c_fmt_sci(co.to_double(val), 6)
+    if ch.c_contains(fmt, "%x"):
+        x = co.to_int_elem(val)
+        if t.is_na(x):
+            return "NA"
+        return ch.c_digits(int(x))
+    return fmt
+
+def rb_sprintf(fmtv, args):
+    fmts = t.vec(fmtv)
+    out = []
+    k = 0
+    fi = 0
+    while fi < len(fmts):
+        fmt = co.to_chr_elem(fmts[fi])
+        cur = ""
+        i = 0
+        while i < len(fmt):
+            c = fmt[i]
+            if c == "%" and i + 1 < len(fmt):
+                nxt = fmt[i + 1]
+                if nxt == "%":
+                    cur = cur + "%"
+                    i = i + 2
+                else:
+                    j = i + 1
+                    while j < len(fmt) and (fmt[j] >= "0" and fmt[j] <= "9"):
+                        j = j + 1
+                    if j < len(fmt) and fmt[j] == ".":
+                        j = j + 1
+                        while j < len(fmt) and (fmt[j] >= "0" and fmt[j] <= "9"):
+                            j = j + 1
+                    if j < len(fmt):
+                        spec = ch.c_sub(fmt, i, j + 1)
+                        if k < len(args):
+                            cur = cur + rb_format_one(spec, args[k])
+                            k = k + 1
+                        else:
+                            cur = cur + spec
+                        i = j + 1
+                    else:
+                        cur = cur + c
+                        i = i + 1
+            else:
+                cur = cur + c
+                i = i + 1
+        out.append(cur)
+        fi = fi + 1
+    return t.chr(out)
+
+def rb_rep(x, times, each, length_out):
+    if x == None:
+        return t.null()
+    return sq.sq_rep(x, times, each, length_out)
+
+def rb_matrix(data, nrow, ncol, byrow, dimnames):
+    vals = t.vec(data)
+    nr = int(nrow)
+    nc = int(ncol)
+    out = []
+    if byrow:
+        i = 0
+        while i < nr:
+            j = 0
+            while j < nc:
+                idx = i * nc + j
+                if len(vals) == 0:
+                    out.append(t.na())
+                else:
+                    out.append(vals[idx % len(vals)])
+                j = j + 1
+            i = i + 1
+    else:
+        need = nr * nc
+        i = 0
+        while i < need:
+            if len(vals) == 0:
+                out.append(t.na())
+            else:
+                out.append(vals[i % len(vals)])
+            i = i + 1
+    res = t.atomic(t.tag(data), out, {})
+    res = t.attr_put(res, "dim", t.intv([nr, nc]))
+    if dimnames != None:
+        res = t.attr_put(res, "dimnames", dimnames)
+    return res
+
+def rb_array(data, dims):
+    return at.at_array(data, dims)
+
+def rb_t(x):
+    return at.at_t(x)
+
+def rb_names(x):
+    n = t.names_of(x)
+    if n == None:
+        return t.null()
+    return n
+
+def rb_set_names(x, n):
+    if t.is_null(n):
+        return t.attr_drop(x, "names")
+    return t.attr_put(x, "names", n)
+
+def rb_typeof(x):
+    return t.chr([t.type_of(x)])
+
+def rb_class(x):
+    c = t.class_attr(x)
+    if c != None:
+        return c
+    return t.chr([t.class_of(x)])
+
+def rb_inherits(x, what):
+    c = t.class_attr(x)
+    w = t.vec(what)
+    if c == None:
+        i = 0
+        while i < len(w):
+            if t.class_of(x) == co.to_chr_elem(w[i]):
+                return t.lgl([1])
+            i = i + 1
+        return t.lgl([0])
+    cv = t.vec(c)
+    i = 0
+    while i < len(w):
+        key = co.to_chr_elem(w[i])
+        j = 0
+        while j < len(cv):
+            if co.to_chr_elem(cv[j]) == key:
+                return t.lgl([1])
+            j = j + 1
+        i = i + 1
+    return t.lgl([0])
+
+def rb_is_na(x):
+    if t.is_null(x):
+        return t.lgl([])
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(1)
+        elif type(e) == "float":
+            if e != e:
+                out.append(1)
+            else:
+                out.append(0)
+        else:
+            out.append(0)
+        i = i + 1
+    return t.lgl(out)
+
+def rb_is_nan(x):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(0)
+        elif type(e) == "float":
+            if e != e:
+                out.append(1)
+            else:
+                out.append(0)
+        else:
+            out.append(0)
+        i = i + 1
+    return t.lgl(out)
+
+def rb_is_finite(x):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(0)
+        else:
+            d = co.to_double(e)
+            if d != d or d == float("inf") or d == float("-inf"):
+                out.append(0)
+            else:
+                out.append(1)
+        i = i + 1
+    return t.lgl(out)
+
+def rb_is_infinite(x):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(0)
+        else:
+            d = co.to_double(e)
+            if d == float("inf") or d == float("-inf"):
+                out.append(1)
+            else:
+                out.append(0)
+        i = i + 1
+    return t.lgl(out)
+
+def rb_any(x, narm):
+    return rl_any_local(x, narm)
+
+def rb_all(x, narm):
+    return rl_all_local(x, narm)
+
+def rl_any_local(x, narm):
+    vals = t.vec(x)
+    seen = False
+    i = 0
+    while i < len(vals):
+        e = co.to_lgl_elem(vals[i])
+        if t.is_na(e):
+            if not narm:
+                seen = True
+        elif e == 1:
+            return t.lgl([1])
+        i = i + 1
+    if seen:
+        return t.na()
+    return t.lgl([0])
+
+def rl_all_local(x, narm):
+    vals = t.vec(x)
+    seen = False
+    i = 0
+    while i < len(vals):
+        e = co.to_lgl_elem(vals[i])
+        if t.is_na(e):
+            if not narm:
+                seen = True
+        elif e == 0:
+            return t.lgl([0])
+        i = i + 1
+    if seen:
+        return t.na()
+    return t.lgl([1])
+
+def rb_which(x):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = co.to_lgl_elem(vals[i])
+        if not t.is_na(e):
+            if e == 1:
+                out.append(i + 1)
+        i = i + 1
+    return t.intv(out)
+
+def rb_sort(x, decreasing):
+    vals = t.vec(x)
+    tt = t.tag(x)
+    out = v.v_copy(vals)
+    n = len(out)
+    i = 1
+    while i < n:
+        key = out[i]
+        j = i - 1
+        while j >= 0:
+            swap = False
+            if decreasing:
+                if rb_cmp(key, out[j], tt) > 0:
+                    swap = True
+            else:
+                if rb_cmp(key, out[j], tt) < 0:
+                    swap = True
+            if not swap:
+                break
+            out[j + 1] = out[j]
+            j = j - 1
+        out[j + 1] = key
+        i = i + 1
+    return t.atomic(tt, out, t.att(x))
+
+def rb_cmp(a, b, tt):
+    if t.is_na(a):
+        return 1
+    if t.is_na(b):
+        return -1
+    if tt == "chr":
+        x = co.to_chr_elem(a)
+        y = co.to_chr_elem(b)
+        if x < y:
+            return -1
+        if x > y:
+            return 1
+        return 0
+    x = co.to_double(a)
+    y = co.to_double(b)
+    if x < y:
+        return -1
+    if x > y:
+        return 1
+    return 0
+
+def rb_order(x, decreasing):
+    vals = t.vec(x)
+    tt = t.tag(x)
+    idx = []
+    i = 0
+    while i < len(vals):
+        idx.append(i)
+        i = i + 1
+    n = len(idx)
+    i = 1
+    while i < n:
+        key = idx[i]
+        j = i - 1
+        while j >= 0:
+            swap = False
+            c = rb_cmp(vals[key], vals[idx[j]], tt)
+            if decreasing:
+                if c > 0:
+                    swap = True
+            else:
+                if c < 0:
+                    swap = True
+            if swap:
+                idx[j + 1] = idx[j]
+                j = j - 1
+            else:
+                j = -1
+        idx[j + 1] = key
+        i = i + 1
+    out = []
+    i = 0
+    while i < len(idx):
+        out.append(idx[i] + 1)
+        i = i + 1
+    return t.intv(out)
+
+def rb_unique(x):
+    vals = t.vec(x)
+    out = []
+    i = 0
+    while i < len(vals):
+        found = False
+        j = 0
+        while j < len(out):
+            if v.v_eq_elem(out[j], vals[i]):
+                found = True
+            j = j + 1
+        if not found:
+            out.append(vals[i])
+        i = i + 1
+    return t.atomic(t.tag(x), out, t.att(x))
+
+def rb_rev(x):
+    return t.atomic(t.tag(x), v.v_rev(t.vec(x)), t.att(x))
+
+def rb_match(x, table):
+    xv = t.vec(x)
+    tv = t.vec(table)
+    out = []
+    i = 0
+    while i < len(xv):
+        pos = 0
+        j = 0
+        while j < len(tv):
+            if v.v_eq_elem(xv[i], tv[j]):
+                pos = j + 1
+                j = len(tv)
+            j = j + 1
+        out.append(pos)
+        i = i + 1
+    return t.intv(out)
+
+def rb_in(x, table):
+    m = rb_match(x, table)
+    vals = t.vec(m)
+    out = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            out.append(t.na())
+        elif e > 0:
+            out.append(1)
+        else:
+            out.append(0)
+        i = i + 1
+    return t.lgl(out)
+
+def rb_head(x, n):
+    vals = t.vec(x)
+    k = int(n)
+    if k < 0:
+        k = len(vals) + k
+    if k < 0:
+        k = 0
+    if k > len(vals):
+        k = len(vals)
+    out = []
+    i = 0
+    while i < k:
+        out.append(vals[i])
+        i = i + 1
+    return t.atomic(t.tag(x), out, t.att(x))
+
+def rb_tail(x, n):
+    vals = t.vec(x)
+    k = int(n)
+    if k < 0:
+        k = len(vals) + k
+    if k < 0:
+        k = 0
+    start = len(vals) - k
+    if start < 0:
+        start = 0
+    out = []
+    i = start
+    while i < len(vals):
+        out.append(vals[i])
+        i = i + 1
+    return t.atomic(t.tag(x), out, t.att(x))
+
+def rb_sum(x, narm):
+    return ar.ar_sum(x, narm)
+
+def rb_prod(x, narm):
+    return ar.ar_prod(x, narm)
+
+def rb_mean(x, narm):
+    return ar.ar_mean(x, narm)
+
+def rb_min(x, narm):
+    return ar.ar_minmax(x, narm, False)
+
+def rb_max(x, narm):
+    return ar.ar_minmax(x, narm, True)
+
+def rb_range(x, narm):
+    vals = t.vec(x)
+    lo = None
+    hi = None
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if t.is_na(e):
+            if not narm:
+                return t.num([t.na()])
+        else:
+            d = co.to_double(e)
+            if lo == None:
+                lo = d
+                hi = d
+            elif d < lo:
+                lo = d
+            elif d > hi:
+                hi = d
+        i = i + 1
+    if lo == None:
+        return t.num([float("inf"), float("-inf")])
+    return t.num([lo, hi])
+
+def rb_cumsum(x):
+    return ar.ar_cumsum(x)
+
+def rb_cumprod(x):
+    return ar.ar_cumprod(x)
+
+def rb_diff(x, lag):
+    return ar.ar_diff(x, int(lag))
+
+def rb_dim(x):
+    d = at.at_dim(x)
+    if d == None:
+        return t.null()
+    return d
+
+def rb_nrow(x):
+    r = at.at_nrow(x)
+    if r == None:
+        return t.null()
+    return t.intv([int(r)])
+
+def rb_ncol(x):
+    c = at.at_ncol(x)
+    if c == None:
+        return t.null()
+    return t.intv([int(c)])
+
+def rb_seq_len(n):
+    return sq.sq_seq_len(int(n))
+
+def rb_seq_along(x):
+    return sq.sq_seq_along(x)
+
+def rb_which_max(x):
+    vals = t.vec(x)
+    best = -1
+    bi = 0
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if not t.is_na(e):
+            d = co.to_double(e)
+            if best < 0 or d > best:
+                best = d
+                bi = i + 1
+        i = i + 1
+    return t.intv([bi])
+
+def rb_which_min(x):
+    vals = t.vec(x)
+    best = -1
+    bi = 0
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        if not t.is_na(e):
+            d = co.to_double(e)
+            if best < 0 or d < best:
+                best = d
+                bi = i + 1
+        i = i + 1
+    return t.intv([bi])
+
+def rb_table(x):
+    vals = t.vec(x)
+    keys0 = []
+    counts = []
+    i = 0
+    while i < len(vals):
+        e = vals[i]
+        found = -1
+        j = 0
+        while j < len(keys0):
+            if v.v_eq_elem(keys0[j], e):
+                found = j
+                j = len(keys0)
+            j = j + 1
+        if found < 0:
+            keys0.append(e)
+            counts.append(1)
+        else:
+            counts[found] = counts[found] + 1
+        i = i + 1
+    res = t.intv(counts)
+    if len(keys0) > 0:
+        res = t.attr_put(res, "names", t.chr(rb_key_names(keys0)))
+    return res
+
+def rb_key_names(keys0):
+    out = []
+    i = 0
+    while i < len(keys0):
+        out.append(co.to_chr_elem(keys0[i]))
+        i = i + 1
+    return out

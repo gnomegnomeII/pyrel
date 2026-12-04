@@ -1,0 +1,346 @@
+NAV = {"t": "na"}
+NULLV = {"t": "null"}
+
+def tag(x):
+    if type(x) == "dict":
+        if "t" in x:
+            return x["t"]
+    return ""
+
+def null():
+    return {"t": "null"}
+
+def na():
+    return NAV
+
+def is_null(x):
+    return tag(x) == "null"
+
+def is_na(x):
+    return tag(x) == "na"
+
+def is_atomic(x):
+    t = tag(x)
+    if t == "num":
+        return True
+    if t == "int":
+        return True
+    if t == "lgl":
+        return True
+    return t == "chr"
+
+def is_num(x):
+    return tag(x) == "num"
+
+def is_int(x):
+    return tag(x) == "int"
+
+def is_lgl(x):
+    return tag(x) == "lgl"
+
+def is_chr(x):
+    return tag(x) == "chr"
+
+def is_list(x):
+    return tag(x) == "list"
+
+def is_clos(x):
+    return tag(x) == "clos"
+
+def is_builtin(x):
+    return tag(x) == "builtin"
+
+def is_env(x):
+    return tag(x) == "env"
+
+def is_language(x):
+    t = tag(x)
+    return t == "call" or t == "sym" or t == "op" or t == "fun" or t == "if"
+
+def atomic(t, v, a):
+    return {"t": t, "v": v, "a": a}
+
+def num(v):
+    return {"t": "num", "v": v, "a": {}}
+
+def intv(v):
+    return {"t": "int", "v": v, "a": {}}
+
+def lgl(v):
+    return {"t": "lgl", "v": v, "a": {}}
+
+def chr(v):
+    return {"t": "chr", "v": v, "a": {}}
+
+def listv(v):
+    return {"t": "list", "v": v, "a": {}}
+
+def clos(f, b, e):
+    return {"t": "clos", "f": f, "b": b, "e": e}
+
+def builtin(n):
+    return {"t": "builtin", "n": n}
+
+def newenv(parent):
+    return {"t": "env", "names": [], "vals": {}, "parent": parent, "locked": False}
+
+def tagdict(t):
+    return {"t": t}
+
+def err(m):
+    return {"t": "err", "m": m}
+
+def is_err(x):
+    return tag(x) == "err"
+
+def err_msg(x):
+    return x["m"]
+
+def vec(x):
+    if type(x) == "dict":
+        if "v" in x:
+            return x["v"]
+    return []
+
+def att(x):
+    if type(x) == "dict":
+        if "a" in x:
+            return x["a"]
+    return {}
+
+def att_set(x, a):
+    out = {}
+    for k in keys(x):
+        out[k] = x[k]
+    out["a"] = a
+    return out
+
+def attr_get(x, name):
+    a = att(x)
+    if name in a:
+        return a[name]
+    return None
+
+def attr_put(x, name, val):
+    a = {}
+    for k in keys(att(x)):
+        a[k] = att(x)[k]
+    a[name] = val
+    return att_set(x, a)
+
+def attr_drop(x, name):
+    a = {}
+    for k in keys(att(x)):
+        if k != name:
+            a[k] = att(x)[k]
+    return att_set(x, a)
+
+def names_of(x):
+    a = att(x)
+    if "names" in a:
+        return a["names"]
+    return None
+
+def names_put(x, n):
+    return attr_put(x, "names", n)
+
+def dim_of(x):
+    return attr_get(x, "dim")
+
+def class_attr(x):
+    return attr_get(x, "class")
+
+def length_of(x):
+    t = tag(x)
+    if t == "null":
+        return 0
+    if t == "env":
+        return len(x["names"])
+    if t == "clos":
+        return 1
+    if t == "builtin":
+        return 1
+    if t == "sym" or t == "call" or t == "op":
+        return 1
+    if type(x) == "dict":
+        if "v" in x:
+            return len(x["v"])
+    return 1
+
+def type_of(x):
+    t = tag(x)
+    if t == "num":
+        return "double"
+    if t == "int":
+        return "integer"
+    if t == "lgl":
+        return "logical"
+    if t == "chr":
+        return "character"
+    if t == "list":
+        return "list"
+    if t == "null":
+        return "NULL"
+    if t == "clos":
+        return "closure"
+    if t == "builtin":
+        return "builtin"
+    if t == "env":
+        return "environment"
+    if t == "sym":
+        return "symbol"
+    if t == "call" or t == "op":
+        return "language"
+    if t == "fun":
+        return "closure"
+    return t
+
+def class_of(x):
+    c = class_attr(x)
+    if c != None:
+        return c
+    t = tag(x)
+    if t == "num":
+        return "numeric"
+    if t == "int":
+        return "integer"
+    if t == "lgl":
+        return "logical"
+    if t == "chr":
+        return "character"
+    if t == "list":
+        return "list"
+    if t == "null":
+        return "NULL"
+    if t == "clos":
+        return "function"
+    if t == "builtin":
+        return "function"
+    if t == "env":
+        return "environment"
+    if t == "sym":
+        return "name"
+    if t == "call" or t == "op":
+        return "call"
+    if t == "fun":
+        return "function"
+    return t
+
+def scalar(x):
+    v = vec(x)
+    if len(v) == 0:
+        return 0
+    return v[0]
+
+def is_true(x):
+    if is_lgl(x):
+        v = vec(x)
+        if len(v) == 0:
+            return False
+        e = v[0]
+        if is_na(e):
+            return False
+        return e == 1
+    if is_num(x) or is_int(x):
+        v = vec(x)
+        if len(v) == 0:
+            return False
+        e = v[0]
+        if is_na(e):
+            return False
+        return e != 0
+    if is_chr(x):
+        v = vec(x)
+        if len(v) == 0:
+            return False
+        return v[0] != ""
+    if is_null(x):
+        return False
+    return True
+
+def sp_named(nm):
+    if nm == "<-" or nm == "=":
+        return 1
+    if nm == "<<-":
+        return 2
+    if nm == "->":
+        return 3
+    if nm == "->>":
+        return 4
+    if nm == "quote" or nm == "bquote":
+        return 5
+    if nm == "substitute":
+        return 6
+    if nm == "missing":
+        return 7
+    if nm == "&&":
+        return 8
+    if nm == "||":
+        return 9
+    if nm == "~":
+        return 10
+    if nm == "local":
+        return 11
+    if nm == "on.exit":
+        return 12
+    return 0
+
+def sp_of(fn):
+    if type(fn) != "dict":
+        return 0
+    if not ("k" in fn):
+        return 0
+    kk = fn["k"]
+    if kk == "sym":
+        return sp_named(fn["s"])
+    if kk == "op":
+        return sp_named(fn["o"])
+    return 0
+
+def a_num(v):
+    return {"k": "num", "kc": 1, "v": v}
+
+def a_str(s):
+    return {"k": "str", "kc": 3, "v": s}
+
+def a_sym(s):
+    return {"k": "sym", "kc": 4, "s": s}
+
+def a_const(s):
+    return {"k": "const", "kc": 5, "s": s}
+
+def a_call(fn, args, nms):
+    return {"k": "call", "kc": 7, "fn": fn, "a": args, "n": nms, "sp": sp_of(fn)}
+
+def a_fun(f, b):
+    return {"k": "fun", "kc": 16, "f": f, "b": b}
+
+def a_if(c, t, e):
+    return {"k": "if", "kc": 9, "c": c, "t": t, "e": e}
+
+def a_for(s, q, b):
+    return {"k": "for", "kc": 10, "s": s, "q": q, "b": b}
+
+def a_while(c, b):
+    return {"k": "while", "kc": 11, "c": c, "b": b}
+
+def a_repeat(b):
+    return {"k": "repeat", "kc": 12, "b": b}
+
+def a_brk():
+    return {"k": "break", "kc": 13}
+
+def a_nxt():
+    return {"k": "next", "kc": 14}
+
+def a_blk(b):
+    return {"k": "blk", "kc": 8, "b": b}
+
+def a_op(o):
+    return {"k": "op", "kc": 17, "o": o}
+
+def a_ret(v):
+    return {"k": "ret", "kc": 15, "v": v}
+
+def a_missing():
+    return {"k": "missing", "kc": 6}

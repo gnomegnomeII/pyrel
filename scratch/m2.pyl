@@ -1,0 +1,4 @@
+import parallel
+
+r = parallel.workers()
+print(str(r))
