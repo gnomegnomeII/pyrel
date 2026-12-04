@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory model — Pyrel</title>
+<meta name="description" content="How Pyrel manages memory: a single reservation, lazy commit, per-thread bump windows and why there is no garbage collector.">
+<link rel="icon" href="assets/pyrel-icon-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/pyrel-icon-256.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="assets/pyrel-mark.png" alt="">pyrel</a>
+  <nav>
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+      <a class="gh" href="https://github.com/gnomegnomeII/pyrel">GitHub</a>
+  </nav>
+</header>
+<div class="shell">
+  <aside class="side">
+        <h4>Guide</h4>
+        <a href="index.html">Introduction</a>
+        <a href="getting-started.html">Getting started</a>
+        <a href="tour.html">Language tour</a>
+        <a href="functions.html">Functions</a>
+        <a href="collections.html">Collections</a>
+        <a href="objects.html">Objects</a>
+        <a href="modules.html">Modules and stdlib</a>
+        <a href="errors.html">Errors and safety</a>
+        <h4>Systems</h4>
+        <a href="memory.html">Memory model</a>
+        <a href="concurrency.html">Concurrency</a>
+        <a href="native.html">Native backend</a>
+        <a href="ir.html">The IR</a>
+        <a href="embedding.html">Embedding</a>
+        <h4>Reference</h4>
+        <a href="builtins.html">Builtin functions</a>
+        <a href="cli.html">Command line</a>
+        <a href="performance.html">Performance</a>
+  </aside>
+  <article>
+<h1>Memory model</h1>
+<p class="lede">One 8 GiB reservation, 64 KiB commits, 16 KiB per-thread windows, and nothing ever freed.</p>
+
+<p>Pyrel does not have a garbage collector. It does not have a reference counter either.
+Every object the runtime hands out comes from one contiguous reservation, nothing is ever
+freed, and the process exit is the deallocation. That single decision removes a whole
+class of costs and bugs, and it buys the latency numbers on the performance page.</p>
+
+<h2>One reservation</h2>
+
+<p>At startup the runtime asks the operating system to <em>reserve</em> 8 GiB of address
+space. Reserve, not commit: on Windows that is one <code>VirtualAlloc(MEM_RESERVE)</code>,
+on POSIX one <code>mmap(PROT_NONE)</code>. Reserving costs nothing, touches nothing, and
+shows up in no process working set. If 8 GiB cannot be reserved — a constrained container,
+a 32-bit host — the runtime retries downwards and settles at 64 MiB.</p>
+
+<p>Pages become real only as the bump pointer walks over them. Commit happens in 64 KiB
+blocks under an atomic lock, so ten threads allocating at once cause one commit, not ten.</p>
+
+<table>
+<thead><tr><th>constant</th><th>value</th><th>why</th></tr></thead>
+<tbody>
+<tr><td><code>PYREL_RESERVE_BYTES</code></td><td>8 GiB</td><td>Address space is free; sizing it generously means never growing the region.</td></tr>
+<tr><td><code>PYREL_RESERVE_MIN</code></td><td>64 MiB</td><td>The floor when reservation fails. Enough for real programs, small enough to survive anywhere.</td></tr>
+<tr><td><code>PYREL_COMMIT_BLOCK</code></td><td>64 KiB</td><td>One commit syscall per block instead of one per allocation.</td></tr>
+<tr><td><code>PYREL_GRAB</code></td><td>16 KiB</td><td>A thread's private bump window. Allocations inside it need no atomics.</td></tr>
+<tr><td><code>PYREL_SLOTS</code></td><td>96</td><td>Thread slots in an open-addressed table, 8 probes deep.</td></tr>
+</tbody>
+</table>
+
+<h2>Per-thread bump windows</h2>
+
+<p>A single atomic bump pointer would serialise every allocation. Instead each thread owns
+a 16 KiB window and bumps a plain pointer inside it. When the window runs out, the thread
+takes a new 16 KiB grab from the global pointer. With four threads and small objects, the
+contended path is hit roughly once per 16 KiB of allocation, not once per object.</p>
+
+<pre><code>thread asks for n bytes
+  window has room      -> return cur, cur += n          (no atomics)
+  window exhausted     -> reserve 16 KiB globally, retry
+region needs pages     -> commit 64 KiB, under a lock  (rare)</code></pre>
+
+<p>Slots are found by hashing the platform thread id and probing forward. A slot is claimed
+once and released when the thread exits. Because the hash table is fixed-size, a program
+that creates more than a hundred long-lived threads will share windows rather than grow the
+table — the fallback is a global atomic, still correct, just slower.</p>
+
+<h2>Why not free anything</h2>
+
+<p>Once nothing is freed, several problems disappear at once:</p>
+
+<ul>
+<li><strong>No dangling references.</strong> A value that was reachable stays readable. There is no use-after-free.</li>
+<li><strong>No double free.</strong> There is no free.</li>
+<li><strong>No collector pause.</strong> Latency is bounded by the operation, never by a sweep.</li>
+<li><strong>No write barriers.</strong> Stores do not have to inform anything.</li>
+<li><strong>No finalisers, no weak tables, no resurrection.</strong> Nothing to get subtly wrong.</li>
+</ul>
+
+<p>The cost is equally clear: memory grows monotonically. A long-running server that
+allocates per request will exhaust the region. This is the honest trade, and it is why
+Pyrel is aimed at tools and scripts that run and exit, not at daemons that must run for
+weeks.</p>
+
+<div class="note warn"><strong>Practical limit.</strong> With the 8 GiB reservation you can
+allocate roughly 8 GiB before the bump pointer runs off the end; the runtime then reports
+<code>pyrel: out of memory</code> and exits. Peak resident memory is what you actually
+touched, not what you reserved — an idle interpreter sits around a megabyte.</div>
+
+<h2>Frame stacks are separate</h2>
+
+<p>Call frames do not live in the arena. Each thread gets its own stack reservation —
+2 MiB of address space, committed in 64 KiB steps as recursion goes deeper. The stack
+never moves, because the interpreter caches a frame base per activation and a moving
+stack would invalidate it the first time a function recursed past the current capacity.</p>
+
+<p>That design is also what makes the 2000-call recursion limit a clean error rather than
+a crash: the runtime knows exactly how much stack it has committed and refuses to exceed
+it.</p>
+
+<h2>Validating a value</h2>
+
+<p>Any value the runtime receives from user code is checked before it is dereferenced.
+The check is cheap and it is always on:</p>
+
+<pre><code>static int owns(Value v) {
+  if (!V_IS_OBJ(v)) return 0;                 /* tagged integer, not a pointer */
+  if (!pyrel_owns(p, sizeof(Obj))) return 0;  /* outside every block we handed out */
+  return ((Obj *)p)->magic == PYREL_OBJ_MAGIC;
+}</code></pre>
+
+<p><code>pyrel_owns</code> is an interval test against the reservation plus a per-block
+check, so it is O(1) and needs no lock: the arena only ever grows upward, and blocks are
+never unmapped while the process lives.</p>
+
+<h2>Measuring it</h2>
+
+<p>Two exported counters answer the usual questions:</p>
+
+<table>
+<thead><tr><th>function</th><th>meaning</th></tr></thead>
+<tbody>
+<tr><td><code>pyrel_used()</code></td><td>bytes handed out by the bump pointer</td></tr>
+<tr><td><code>pyrel_committed()</code></td><td>bytes the OS has actually backed with pages</td></tr>
+</tbody>
+</table>
+
+<p>On a hello-world the difference is stark: a few hundred kilobytes used, and committed
+memory that grows in 64 KiB steps only where objects live.</p>
+
+<h2>What this is not</h2>
+
+<p>It is not a safe memory model in the Rust sense. There is no borrow checker, no lifetime
+analysis, no proof that a reference outlives its use. What it provides is narrower and
+still useful: no use-after-free, no double free, no collector pause, and a hard failure
+with a clear message when a value is not what it claims to be.</p>
+
+  </article>
+</div>
+<footer>
+  <div class="in">
+    <span>Pyrel is free software under the GPLv3. Source at <a href="https://github.com/gnomegnomeII/pyrel">gnomegnomeII/pyrel</a>.</span>
+    <span class="links">
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+    </span>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

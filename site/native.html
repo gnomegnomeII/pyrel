@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Native backend — Pyrel</title>
+<meta name="description" content="The Pyrel native backend: pipeline, calling conventions, boxed integer ABI, in-house assembler and PE32+ linker.">
+<link rel="icon" href="assets/pyrel-icon-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/pyrel-icon-256.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="assets/pyrel-mark.png" alt="">pyrel</a>
+  <nav>
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+      <a class="gh" href="https://github.com/gnomegnomeII/pyrel">GitHub</a>
+  </nav>
+</header>
+<div class="shell">
+  <aside class="side">
+        <h4>Guide</h4>
+        <a href="index.html">Introduction</a>
+        <a href="getting-started.html">Getting started</a>
+        <a href="tour.html">Language tour</a>
+        <a href="functions.html">Functions</a>
+        <a href="collections.html">Collections</a>
+        <a href="objects.html">Objects</a>
+        <a href="modules.html">Modules and stdlib</a>
+        <a href="errors.html">Errors and safety</a>
+        <h4>Systems</h4>
+        <a href="memory.html">Memory model</a>
+        <a href="concurrency.html">Concurrency</a>
+        <a href="native.html">Native backend</a>
+        <a href="ir.html">The IR</a>
+        <a href="embedding.html">Embedding</a>
+        <h4>Reference</h4>
+        <a href="builtins.html">Builtin functions</a>
+        <a href="cli.html">Command line</a>
+        <a href="performance.html">Performance</a>
+  </aside>
+  <article>
+<h1>Native backend</h1>
+<p class="lede">How a Pyrel function becomes bytes: ABI, tagging, SSA eligibility, the in-house assembler and the in-house linker.</p>
+
+<p>This is the part that makes Pyrel interesting: the compiler does not hand assembly to a
+system assembler and it does not hand an object file to a system linker. It writes machine
+code, encodes it into a COFF object, and links that object into a PE32+ executable using
+code that lives in the same binary.</p>
+
+<h2>The pipeline</h2>
+
+<pre><code>source .pyl
+  lexer        indentation-aware tokens
+  parser       recursive descent + Pratt expressions
+  resolver     every name becomes a slot or a global cell
+  lowering     AST -> SSA IR, for functions that qualify
+  optimise     const fold, DCE, prune, leaf inline
+  regalloc     linear scan over nine registers
+  emit         Intel-syntax assembly text
+  assembler    two passes -> COFF object, in memory
+  linker       PE32+ image, in memory
+  write        one WriteFile call</code></pre>
+
+<p>Nothing is written to disk between the assembler and the linker. The object file exists
+as a buffer, the executable is built as a buffer, and the file appears once at the end.</p>
+
+<h2>Two ABIs</h2>
+
+<p>The emitted code follows the platform calling convention, so it can call into the C
+runtime and be called from it.</p>
+
+<table>
+<thead><tr><th>target</th><th>integer arguments</th><th>return</th><th>extras</th></tr></thead>
+<tbody>
+<tr><td>Windows x86-64</td><td><code>rcx rdx r8 r9</code></td><td><code>rax</code></td><td>32 bytes of shadow space, callee-saved <code>rbx rbp rdi rsi r12-r15</code></td></tr>
+<tr><td>Linux / macOS x86-64</td><td><code>rdi rsi rdx rcx</code></td><td><code>rax</code></td><td>no shadow space, red zone below <code>rsp</code></td></tr>
+</tbody>
+</table>
+
+<p>macOS additionally needs an underscore prefix on C symbols, which the emitter applies
+when it is built for Darwin. macOS output targets x86-64, so it runs natively on Intel
+Macs and through Rosetta on Apple silicon.</p>
+
+<h2>The boxed integer ABI</h2>
+
+<p>Every Pyrel value is one 64-bit word. Integers are tagged in the low bits:</p>
+
+<pre><code>integer x       stored as (x &lt;&lt; 2) | 1
+True            3
+False           7
+everything else a pointer to an object header</code></pre>
+
+<p>That encoding makes <code>V_IS_INT(v)</code> a single <code>and</code> plus a compare,
+and makes arithmetic on small integers a shift instead of a memory load. The fast path
+checks both operands, does the operation on the untagged values, and re-tags the result.
+If either operand is not an integer, it falls back to the generic runtime call.</p>
+
+<p>61 bits of range is the price: values above 2^60 would collide with the tag bits, so
+they promote to float.</p>
+
+<h2>What qualifies for the fast path</h2>
+
+<p>Only functions whose values are all integers or booleans can be lowered to SSA, because
+SSA has one type: <code>i64</code>. Strings, lists, floats and objects stay on the generic
+boxed path. The complete list of conditions is in the Functions chapter; the practical
+version is "pure integer code becomes machine code".</p>
+
+<p>Every function still receives a generic body. The native entry point for an eligible
+function is a wrapper that checks the argument tags and either jumps into the register
+allocated body or falls through to the generic one. A wrong guess costs a branch, not a
+crash.</p>
+
+<h2>The assembler</h2>
+
+<p><code>pyasm</code> is an Intel-syntax x86-64 assembler covering the subset the emitter
+produces plus enough of the rest to be usable by hand: moves, arithmetic, bitwise
+operations, compares, jumps, calls, stack operations, and the common addressing modes.
+It runs two passes so forward jumps resolve, builds a symbol table, and writes a COFF
+object with three sections.</p>
+
+<table>
+<thead><tr><th>section</th><th>contents</th></tr></thead>
+<tbody>
+<tr><td><code>.text</code></td><td>code</td></tr>
+<tr><td><code>.data</code></td><td>initialised writable data</td></tr>
+<tr><td><code>.rdata</code></td><td>read-only data: string literals, jump tables</td></tr>
+</tbody>
+</table>
+
+<p>You can drive it directly. This is a complete program:</p>
+
+<pre><code>.text
+.global main
+main:
+  mov rax, 42
+  ret</code></pre>
+
+<pre><code>pyrel asm - -o out.obj</code></pre>
+
+<h2>The linker</h2>
+
+<p><code>pylink</code> reads COFF objects, resolves symbols across them and against
+<code>libpyrelcore.a</code>, imports the DLL functions the runtime calls, lays out sections,
+builds the import directory, and writes a PE32+ image with a proper entry point and
+relocations. On Linux and macOS it produces ELF and Mach-O respectively.</p>
+
+<p>The import table is fixed and small: <code>ucrtbase.dll</code>, <code>msvcrt.dll</code>,
+<code>kernel32.dll</code> and <code>ws2_32.dll</code>. A Pyrel executable therefore depends
+on the same CRT every C program does, and on nothing else.</p>
+
+<h2>Entry and exit</h2>
+
+<p>The link step prepends a small stub assembled from source. The stub calls the program's
+<code>main</code>, then calls the C runtime's <code>exit</code> with the return value. That
+call matters: leaving through <code>exit</code> flushes stdio and runs the
+<code>atexit</code> hook that joins the worker pool. A bare <code>ret</code> from the entry
+point would skip both, and would park the pool's threads inside a process that is tearing
+down its own image.</p>
+
+<h2>Build time</h2>
+
+<p>Because nothing is spawned, the whole pipeline is a single process doing a few
+milliseconds of work. Compiling <code>fib.pyl</code> to a running executable takes about
+21 ms on the development machine; the same program through <code>gcc -O2</code> takes
+about 400 ms.</p>
+
+  </article>
+</div>
+<footer>
+  <div class="in">
+    <span>Pyrel is free software under the GPLv3. Source at <a href="https://github.com/gnomegnomeII/pyrel">gnomegnomeII/pyrel</a>.</span>
+    <span class="links">
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+    </span>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

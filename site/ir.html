@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The IR — Pyrel</title>
+<meta name="description" content="The Pyrel SSA intermediate representation: shape, opcodes, optimisation passes, linear-scan register allocation and eligibility rules.">
+<link rel="icon" href="assets/pyrel-icon-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/pyrel-icon-256.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="assets/pyrel-mark.png" alt="">pyrel</a>
+  <nav>
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+      <a class="gh" href="https://github.com/gnomegnomeII/pyrel">GitHub</a>
+  </nav>
+</header>
+<div class="shell">
+  <aside class="side">
+        <h4>Guide</h4>
+        <a href="index.html">Introduction</a>
+        <a href="getting-started.html">Getting started</a>
+        <a href="tour.html">Language tour</a>
+        <a href="functions.html">Functions</a>
+        <a href="collections.html">Collections</a>
+        <a href="objects.html">Objects</a>
+        <a href="modules.html">Modules and stdlib</a>
+        <a href="errors.html">Errors and safety</a>
+        <h4>Systems</h4>
+        <a href="memory.html">Memory model</a>
+        <a href="concurrency.html">Concurrency</a>
+        <a href="native.html">Native backend</a>
+        <a href="ir.html">The IR</a>
+        <a href="embedding.html">Embedding</a>
+        <h4>Reference</h4>
+        <a href="builtins.html">Builtin functions</a>
+        <a href="cli.html">Command line</a>
+        <a href="performance.html">Performance</a>
+  </aside>
+  <article>
+<h1>The IR</h1>
+<p class="lede">Three arenas, block parameters instead of phis, four passes, and nine registers.</p>
+
+<p>Between the AST and the assembly there is a small SSA representation. It exists for one
+reason: to make integer functions fast without building a full optimising compiler. You can
+see it with <code>pyrel ir file.pyl</code>.</p>
+
+<h2>Shape</h2>
+
+<p>A function owns three flat arenas — blocks, instructions, values. Nothing is
+pointer-linked, so iteration is linear and cache-friendly. A function is a list of basic
+blocks; each block ends in <code>jmp</code>, <code>br</code> or <code>ret</code>.</p>
+
+<p>Values are the unit of data flow. There are no variable slots in the IR. A source-level
+slot becomes an SSA value, and slots written inside a branch or loop are merged through
+<strong>block parameters</strong>.</p>
+
+<pre><code>header(n):
+  br n &lt; 2, base, step
+
+base:
+  ret n
+
+step:
+  jmp header(fib(n-1) + fib(n-2))</code></pre>
+
+<p>Block parameters replace phi nodes. A jump carries one argument per parameter of its
+target, so the value flowing along each edge is written down explicitly. Jump arguments
+live in a per-function pool and the terminator stores the pool offset; this keeps
+instructions a fixed size.</p>
+
+<h2>Opcodes</h2>
+
+<table>
+<thead><tr><th>group</th><th>operations</th></tr></thead>
+<tbody>
+<tr><td>constants</td><td><code>const.i64</code></td></tr>
+<tr><td>arithmetic</td><td><code>add sub mul div mod neg</code></td></tr>
+<tr><td>bitwise</td><td><code>and or xor not shl shr</code></td></tr>
+<tr><td>compare</td><td><code>cmp</code> with condition code <code>eq ne lt le gt ge</code></td></tr>
+<tr><td>calls</td><td><code>call fn&lt;id&gt;</code>, up to four arguments</td></tr>
+<tr><td>control</td><td><code>jmp br ret</code></td></tr>
+<tr><td>placeholder</td><td><code>copy</code></td></tr>
+</tbody>
+</table>
+
+<p>Every value is <code>i64</code>. That is not a simplification of the language — the IR
+only accepts functions where that is the whole story.</p>
+
+<h2>Passes</h2>
+
+<pre><code>lower -> fold -> DCE -> prune -> inline -> fold -> DCE -> prune -> regalloc</code></pre>
+
+<p><strong>Lower</strong> walks the AST and builds SSA directly. An <code>if</code> becomes
+a join block with one parameter per slot written in either arm. A <code>while</code> puts
+every slot written in its body on both the header and the exit block, so
+<code>break</code> and <code>continue</code> can jump out and in with the values they have
+at that moment — all exits agree on shape by construction.</p>
+
+<p><strong>Fold</strong> evaluates any instruction whose operands are all constants and
+rewrites it as a <code>const</code>.</p>
+
+<p><strong>DCE</strong> counts uses, including uses that appear as jump arguments, and then
+compacts the instruction arena and remaps every operand. It runs after folding because
+folding creates dead constants, and it runs again after inlining for the same reason.</p>
+
+<p><strong>Prune</strong> empties unreachable blocks without renumbering, so block ids stay
+stable and debugging output stays readable.</p>
+
+<p><strong>Inline</strong> is leaf-only: a callee that contains no call of its own is cloned
+into the caller, the call site is split into a continuation block with a single result
+parameter, and growth is capped at 4000 instructions. Leaf-only keeps the pass from
+exploding on mutually recursive functions.</p>
+
+<h2>Register allocation</h2>
+
+<p>Linear scan over a fixed file of nine registers:</p>
+
+<table>
+<thead><tr><th>class</th><th>registers</th><th>use</th></tr></thead>
+<tbody>
+<tr><td>caller-saved</td><td><code>rsi rdi r8 r9</code></td><td>values that die before the next call</td></tr>
+<tr><td>callee-saved</td><td><code>rbx r12 r13 r14 r15</code></td><td>values that live across a call</td></tr>
+</tbody>
+</table>
+
+<p>Intervals are not split. If a value spans a call, it goes to a callee-saved register or
+to a stack slot; there is no spill-and-reload inside the interval itself. That is the
+classic linear-scan trade, and it is why the allocator is a few hundred lines instead of a
+few thousand.</p>
+
+<h2>Eligibility</h2>
+
+<p>A function enters the IR when it is a top-level definition, its name is bound exactly
+once, it takes at most four parameters, every slot it mentions is int or bool, and every
+function it calls is also eligible. Anything else stays on the generic path.</p>
+
+<p>Every function still gets a generic body, which is the fallback the wrapper takes when
+an argument fails the integer tag check at runtime.</p>
+
+<h2>Reading the dump</h2>
+
+<pre><code>$ pyrel ir bench/fib.pyl
+
+fn fib (id 0, 1 params)
+  b0(n0):
+    %1 = const.i64 2
+    %2 = cmp.lt n0, %1
+    br %2, b1, b2
+  b1:
+    ret n0
+  b2:
+    ...
+</code></pre>
+
+<p>If a function you expected does not appear, the reason is one of the eligibility rules —
+usually a string, a float, or a name that is reassigned somewhere in the file.</p>
+
+  </article>
+</div>
+<footer>
+  <div class="in">
+    <span>Pyrel is free software under the GPLv3. Source at <a href="https://github.com/gnomegnomeII/pyrel">gnomegnomeII/pyrel</a>.</span>
+    <span class="links">
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+    </span>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

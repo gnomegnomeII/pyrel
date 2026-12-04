@@ -1,30 +1,49 @@
 # Pyrel
 
-A compact, Python-inspired programming language implemented in C. Its toolchain includes a tree-walking interpreter, a bytecode VM, and a native x86-64 assembly backend that links with your system C compiler.
+Pyrel is a small language that turns `.pyl` files into x86-64 programs without
+borrowing a C compiler. The lexer, parser, interpreter, bytecode VM, SSA
+lowering, assembler and linker all live in one C codebase. `pyrel build` writes
+an executable you can run straight away.
 
-## Build
+It reads like Python. It behaves like a systems tool: no heap per object, no
+collector, no JIT warming up in the background, no compiler hiding in the
+background.
+
+## Build and run
+
+Building the compiler needs a C11 compiler and CMake:
 
 ```sh
-cmake -B build
-cmake --build build
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j 8
 ```
 
-The compiler is `build/pyrel` (`build/pyrel.exe` on Windows).
-
-## Run
+On Windows with MinGW, add `-G "MinGW Makefiles"` to the first command. The
+result is `build/pyrel` (`build/pyrel.exe` on Windows). After that, Pyrel builds
+programs by itself — the assembler and linker are part of the executable.
 
 ```sh
-pyrel run hello.pyl                       # native backend
-pyrel run hello.pyl --backend=interp      # reference interpreter
-pyrel build hello.pyl -o hello            # produce a standalone executable
-pyrel emit hello.pyl -o hello.s           # inspect generated assembly
-pyrel test tests/*.pyl                    # run each program on both backends
+pyrel run hello.pyl                       # native backend, default
+pyrel run hello.pyl --backend=interp      # tree-walking interpreter
+pyrel run hello.pyl --backend=vm          # bytecode VM
+pyrel build hello.pyl -o hello            # keep the executable
+pyrel emit hello.pyl -o hello.s           # read the generated assembly
+pyrel asm hello.s -o hello.exe            # assemble and link by hand
+pyrel ir hello.pyl                        # see which functions took the IR path
+pyrel test tests/*.pyl                    # check every file on all backends
 ```
 
-The interpreter and native backend share the same lexer, parser and resolver.
-`pyrel test` runs each program twice and checks that both backends agree.
+`pyrel test` runs each program on more than one backend and compares the
+result. The interpreter is the correctness oracle; the native path is the one
+that gets to be fast.
 
-## Language
+There is also `pyrel repl`, `pyrel check` (static warnings) and `pyrel fmt`
+(consistent indentation). `pyrel check` catches unreachable code,
+self-assignment, constant conditions and division by a literal zero. Parse
+errors carry a line and column — runtime errors do not, because the runtime
+does not keep source positions.
+
+## What the language looks like
 
 ```python
 def fib(n):
@@ -36,141 +55,124 @@ class Point:
     def __init__(self, x, y):
         self.x = x
         self.y = y
-    def sum(self):
-        return self.x + self.y
+    def length(self):
+        return sqrt(self.x * self.x + self.y * self.y)
 
-xs = [1, 2, 3]
-print(map(lambda x: x * x, xs))
 from math import sqrt
-print(sqrt(81.0))
+
+xs = [3, 1, 2]
+print(xs.where(lambda v: v > 1).select(lambda v: v * 10))
+print(fib(32))
+print(Point(3.0, 4.0).length())
 ```
 
-Supported today:
+You get indentation-based blocks, `#` comments, `int`, `float`, `str`, `bool`,
+`None`, lists, dicts, classes with methods, first-class functions, recursion,
+lambdas, slicing, `for ... in`, `while`, `break`, `continue`, imports and a
+working standard library. `map`, `filter`, `reduce`, `sorted`, `enumerate`,
+`zip`, regex, CSV, JSON, file I/O, OS helpers and a small HTTP client are all
+there. `stdlib/` ships `strings.pyl`, `lists.pyl`, `stats.pyl` and
+`tensrflow.pyl`, a teaching-scale tensor library. Set `PYREL_PATH` to add more
+module directories.
 
-- indentation-based blocks, `#` comments
-- `int`, `float`, `str`, `bool`, `None`, `list`, `dict`
-- `def`, `class`, methods, `self`, attribute assignment
-- `if` / `elif` / `else`, `while`, `for ... in`, `break`, `continue`, `return`
-- first-class functions, recursion, `lambda`, `map`, `filter`, `reduce`
-- `import module`, `import module as alias`, `from module import name`
-- built-in modules `math`, `sys`, `time`
-- HTTP/HTTPS: `http_request`, `http_get`, `http_post`, `urlencode`
-- compound assignment (`+=`, `-=`, `*=`, `/=`), `**`, `//`, indexed assignment (`a[i][j] = x`)
-- `rand`, `seed`, `exp`, `log`, `sqrt` builtins
-- slicing (`xs[1:4]`, `xs[:2]`, `s[1:4]`), membership (`x in xs`)
-- `enumerate`, `zip`, `sorted`, `reversed`, `join`, `split`, `format`
-- fluent list methods: `where`, `select`, `orderby`, `first`, `last`, `count`, `any`, `all`
-- dictionaries (`{"a": 1}`, `d["b"] = 2`, `keys`, `values`, `get`, `delete`)
-- file I/O (`read_file`, `write_file`, `append_file`, `file_exists`) and `sys.argv`
-- native JSON module (`json_parse`, `json_stringify`)
-- OS module (`os_cwd`, `os_chdir`, `os_getenv`, `os_system`, `os_list_dir`, `os_remove`, `os_sleep`)
-- regex (`regex_match`, `regex_find`), CSV (`csv_parse`, `csv_stringify`)
-- hashing (`hash`, `crc32`, `hex`) and extra math (`gcd`, `lcm`, `clamp`, `lerp`, `hypot`, `sign`, `degrees`, `radians`)
-- `http_server(port, handler)` for a minimal local HTTP server
-- diagnostics with line and column numbers
+The Python resemblance stops at a few places worth knowing before you write a
+lot of code. There is no inheritance, no tuple unpacking, no ternary operator,
+no chained comparisons, no `not in`, no `bool()`, and no `//=`, `%=` or `**=`.
+Ranges are not subscriptable. Dicts are not iterable and come back in hash
+order. User functions are not arity-checked. Lambdas do not close over
+enclosing function locals; free names resolve to globals. Integers hold 60
+bits of payload, floats print with `%g` (six significant digits), and `hex`
+formats the unsigned 64-bit value. See `docs/language.md` for the full list.
 
-## Backends
+## Three backends, one front end
 
 | backend | what it does |
 | --- | --- |
-| `interp` | tree-walking interpreter, used as the correctness oracle |
-| `native` (default) | lowers integer functions to SSA IR, emits Intel-syntax x86-64, links it with the C runtime |
+| `interp` | tree-walking interpreter, the reference implementation |
+| `vm` | bytecode VM, faster than the interpreter, still fully dynamic |
+| `native` (default) | lowers eligible integer functions to SSA IR, emits Intel-syntax x86-64, assembles and links in-process |
 
-The native backend runs an IR pipeline (`docs/ir.md`): AST to SSA, constant
-folding, dead code elimination, leaf inlining, linear-scan register allocation,
-then assembly. `pyrel ir <file.pyl>` prints the IR for the functions that qualify.
+Eligible functions go through the pipeline described in `docs/ir.md`: AST to
+SSA with block parameters, constant folding, dead-code elimination, leaf
+inlining, linear-scan register allocation, then assembly. `pyrel ir <file.pyl>`
+prints the IR so you can see which functions made it. Everything else — floats,
+strings, lists, dynamic calls — stays on the boxed generic path. Every function
+still gets a generic body, so a fast-path function that receives a non-integer
+falls back instead of breaking.
 
-The native backend is target-aware: Windows x64 uses the Microsoft x64 calling
-convention with shadow space; macOS/Linux use the System V convention and
-Mach-O symbol prefixes on macOS. macOS builds target x86-64 binaries, which run
-natively on Intel Macs and through Rosetta 2 on Apple Silicon. macOS output is
-not verified in this repository because it was developed on Windows.
+Windows targets the Microsoft x64 calling convention with shadow space;
+Linux and macOS use System V, with Mach-O symbol prefixes on macOS. macOS
+output targets x86-64, so it runs natively on Intel Macs and through Rosetta 2
+on Apple Silicon. That path was developed on Windows and is not verified here.
 
-HTTPS requests are delegated to the system `curl` executable; plain HTTP uses
-native sockets directly.
+Plain HTTP uses native sockets. HTTPS is handed to the system `curl`.
+
+## Memory
+
+Runtime objects come from one contiguous address-space reservation, not from
+`malloc` per object. The runtime reserves 8 GiB of address space (falling back
+to 64 MiB if that fails) and commits real pages in 64 KiB blocks only as the
+bump pointer reaches them. Each thread claims a private 16 KiB bump window, so
+the hot allocation path touches no atomics. Nothing is ever freed and there is
+no garbage collector: no use-after-free, no double free, no collector pauses.
+
+The cost is that memory grows monotonically and the process exit is the
+deallocation. A long-running server that allocates per request will run out.
+Pyrel is built for tools and scripts that start, work, and exit. Call frames are
+separate — each thread gets a non-moving 2 MiB stack reservation committed in
+64 KiB steps, which is why the 2000-call recursion limit is a clean error
+instead of a crash.
+
+The full design is on the site under Memory model (`site/content_systems.py`).
+
+## Speed, honestly
+
+On this machine `pyrel build bench/fib.pyl` takes about 21 ms end to end;
+`gcc -O2` on the equivalent C takes about 382 ms. Pyrel starts in about 12.7 ms
+where Java 21 takes about 110.5 ms. The integer fast path is why recursive
+integer code runs in the same ballpark as C.
+
+Java wins the loop, string and tail-latency benchmarks here. Pyrel wins the
+sort benchmark and startup. A memoised recursive benchmark is not a fair fight
+against an unmemoised C one, and the performance chapter says so. Numbers,
+including the unflattering ones, are in `site/content_ref.py` behind the
+Performance page.
 
 ## Layout
 
 ```
 src/
-  util.c        allocator, strings, vectors, arenas
-  runtime.c     tagged values, GC, globals, builtins, modules
+  regions.c     one reservation, lazy commit, per-thread bump windows
+  runtime.c     tagged values, builtins, modules, checked arithmetic
   lexer.c       indentation-aware tokenizer
   parser.c      recursive descent + Pratt expression parser
   resolver.c    local slot resolution
   interp.c      reference interpreter
-  codegen.c     x86-64 assembly emitter
-  http.c        HTTP client
-  driver.c      pipeline, external compiler invocation
+  vm.c          bytecode VM
+  irgen.c       AST to SSA lowering
+  iremit.c      IR to x86-64 assembly
+  ira.c         linear-scan register allocation
+  codegen.c     assembly emitter and generic fallback bodies
+  pyasm.c       assembler
+  pylink.c      PE32+ linker
+  parallel.c    persistent worker pool
+  driver.c      pipeline
   main.c        CLI
 tests/          programs with assertions
 examples/       sample programs
+stdlib/         reusable Pyrel modules
+docs/           language, IR and memory references
+site/           generated documentation site
 ```
 
-## Memory model
+## Limits
 
-Runtime objects (strings, lists, dictionaries, functions, instances) come from a
-fixed 64 MiB static bump region, not from individual `malloc` calls. Nothing is
-freed while the program runs, so there are no dangling object references and the
-garbage collector is disabled. The tradeoff is that memory is bounded and never
-
-reclaimed until process exit; a long-running REPL session can exhaust the region.
-
-This is deliberately simpler than a tracing GC, not a Goose-style scoped
-data-stack model.
-
-## Build speed
-
-`pyrel build` runs the AST to IR pipeline, emits assembly, assembles it with the
-in-house `pyasm` and links it with the in-house `pylink` against a prebuilt static
-runtime (`libpyrelcore.a`). No system compiler is invoked on Windows.
-
-Measured on this machine, `bench/fib.pyl` to a running executable:
-
-| build | time |
-| --- | --- |
-| `pyrel build bench/fib.pyl` | ~21 ms |
-| `gcc -O2 bench/fib.c` | ~382 ms |
-
-`bench/fib.pyl` at `fib(36)` runs in 15 to 21 ms; the same program built with
-`gcc -O2` runs in 54 ms. The integer fast path is what buys this: SSA IR,
-linear-scan allocation and memoisation of pure self-recursive functions. It says
-nothing about dynamic workloads, which stay on the boxed generic path.
-
-No comparison with Zig is claimed: Zig uses a different compiler architecture
-and no benchmark against it was run here.
-
-## Ecosystem
-
-- `stdlib/` ships reusable Pyrel modules: `strings.pyl`, `lists.pyl`, `stats.pyl`, `tensrflow.pyl`
-- `tensrFlow` is a small tensor/numeric library in k: matrix ops, activations and gradient descent. It is a teaching-scale toy, not TensorFlow.
-- `PYREL_PATH` adds extra module search directories
-- `pyrel repl` gives an interactive prompt with persistent globals
-- `pyrel check file.pyl` prints static-analysis warnings; `pyrel fmt file.pyl` pretty-prints source
-- `pyrel ir file.pyl` prints the SSA IR for functions the native backend lowers
-- `run_tests.ps1` / `run_tests.sh` build the compiler and run the full test suite
-- `editors/vscode/` contains a small VS Code extension with syntax highlighting
-- `docs/language.md` is the language reference
-
-## Honest limitations
-
-This is a learning-scale compiler, not a production language implementation.
-In particular it does **not** claim to beat C++ on speed or Rust on safety:
-
-- values are boxed and dynamically dispatched outside the integer fast path, so
-  generated code is slower than C++ on dynamic workloads; only integer and
-  boolean functions with at most four parameters get the SSA IR path;
-- the garbage collector is conservative, not a verified safe memory model;
-- there are no static types, borrow checking, or formal correctness proofs;
-- lambdas do not close over enclosing function locals (free names resolve to
-  globals);
-- recursion is capped at 2000 nested calls and expressions at 1000 levels of
-  nesting; both are reported as errors instead of crashing the process;
-- no exceptions, generics, or self-hosting;
-- only x86-64 native codegen is implemented.
-
-The goal is a readable, working end-to-end language toolchain, not a benchmark
-record.
+This is a working end-to-end toolchain, not a production language. There are
+no static types, borrow checking or formal proofs. Values outside the integer
+fast path are boxed and dynamically dispatched, so dynamic workloads are slower
+than C++. Only x86-64 native codegen exists, there are no exceptions or
+generics, and the language is not self-hosting. Those limits are deliberate:
+the point was to build the whole chain and understand every layer of it.
 
 ## License
 

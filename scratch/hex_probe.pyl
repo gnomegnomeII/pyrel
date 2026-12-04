@@ -1,0 +1,3 @@
+print(hex(-1))
+print(hex(255))
+print(type(None), type(print), type([]))

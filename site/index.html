@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>a small language that compiles straight to machine code — Pyrel</title>
+<meta name="description" content="Pyrel is a small language that compiles straight to x86-64 machine code with its own assembler and linker. No gcc, no JIT, no GC.">
+<link rel="icon" href="assets/pyrel-icon-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/pyrel-icon-256.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="assets/pyrel-mark.png" alt="">pyrel</a>
+  <nav>
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+      <a class="gh" href="https://github.com/gnomegnomeII/pyrel">GitHub</a>
+  </nav>
+</header>
+
+<section class="hero">
+  <div class="eyebrow"><b>●</b> v1.0 · x86-64 · Windows, Linux, macOS</div>
+  <h1>A small language that compiles<br><em>straight to machine code.</em></h1>
+  <p class="big">Pyrel reads like Python and ships like a systems language. The compiler
+  emits x86-64 itself, assembles it with its own assembler, links it with its own linker,
+  and hands you an executable. No gcc in the loop. No JIT. No garbage collector.</p>
+  <div class="cta">
+    <a class="btn primary" href="getting-started.html">Get started</a>
+    <a class="btn ghost" href="tour.html">Read the tour</a>
+  </div>
+  <p class="meta">Every value lives in one arena. Every build is a few milliseconds.</p>
+</section>
+
+<section class="facts">
+  <div class="fact"><div class="n">21 ms</div><div class="k">fib.pyl → running executable</div></div>
+  <div class="fact"><div class="n">12.7 ms</div><div class="k">process start to first output</div></div>
+  <div class="fact"><div class="n">1 MB</div><div class="k">private memory at rest</div></div>
+  <div class="fact"><div class="n">0</div><div class="k">collector pauses, ever</div></div>
+</section>
+
+<div class="split">
+<pre><code>def fib(n):
+    if n &lt; 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+    def length(self):
+        return sqrt(self.x * self.x + self.y * self.y)
+
+xs = [3, 1, 2]
+print(xs.where(lambda v: v &gt; 1).select(lambda v: v * 10))
+print(fib(32))
+print(Point(3.0, 4.0).length())</code></pre>
+<div>
+<h3 style="margin-top:0">What it is</h3>
+<p style="color:var(--ink-soft)">A complete toolchain in about 20k lines of C: indentation
+lexer, recursive-descent parser, slot resolver, three backends, an assembler, a linker,
+and a runtime that never frees.</p>
+<p style="color:var(--ink-soft)">The interpreter is the oracle. The bytecode VM is the
+middle road. The native backend lowers eligible integer functions through an SSA IR,
+runs constant folding, dead-code elimination and linear-scan register allocation, then
+writes Intel-syntax assembly — assembled in-process, linked in-process.</p>
+<p style="color:var(--ink-soft)">Parse errors tell you the line and column. Runtime errors
+say what broke without a source position. When something is slow, there is a chapter
+explaining why.</p>
+</div>
+</div>
+
+<section class="cards">
+  <a class="card" href="getting-started.html">
+    <h3>Getting started</h3>
+    <p>Build the compiler in two commands, run your first program, and see what each of the three backends does.</p>
+  </a>
+  <a class="card" href="tour.html">
+    <h3>Language tour</h3>
+    <p>Values, operators, control flow, slicing — everything the parser accepts, with the edge cases named.</p>
+  </a>
+  <a class="card" href="native.html">
+    <h3>Native backend</h3>
+    <p>How a function becomes machine code: SSA, register allocation, and the calling convention it targets.</p>
+  </a>
+  <a class="card" href="memory.html">
+    <h3>Memory model</h3>
+    <p>One reservation, lazy commit, per-thread bump windows. Why there is no collector and what that buys.</p>
+  </a>
+  <a class="card" href="builtins.html">
+    <h3>Function reference</h3>
+    <p>Every builtin and module function, searchable, with the argument checks each one performs.</p>
+  </a>
+  <a class="card" href="performance.html">
+    <h3>Performance</h3>
+    <p>Measured against C and Java on the same workloads, including the numbers that do not flatter Pyrel.</p>
+  </a>
+</section>
+
+<section class="closing">
+  <div class="box">
+    <div>
+      <h2>Read the whole thing, or just copy the binary.</h2>
+      <p>The compiler is one static executable. Build it, put it on your PATH, and every
+      <code>.pyl</code> file becomes a native program.</p>
+    </div>
+    <a class="btn primary" href="getting-started.html">Build Pyrel</a>
+  </div>
+</section>
+<footer>
+  <div class="in">
+    <span>Pyrel is free software under the GPLv3. Source at <a href="https://github.com/gnomegnomeII/pyrel">gnomegnomeII/pyrel</a>.</span>
+    <span class="links">
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+    </span>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

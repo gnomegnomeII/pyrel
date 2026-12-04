@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Builtin functions — Pyrel</title>
+<meta name="description" content="Complete Pyrel builtin reference: core, strings, lists, maths, files, JSON, CSV, regex, HTTP and the parallel and time modules.">
+<link rel="icon" href="assets/pyrel-icon-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/pyrel-icon-256.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="assets/pyrel-mark.png" alt="">pyrel</a>
+  <nav>
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+      <a class="gh" href="https://github.com/gnomegnomeII/pyrel">GitHub</a>
+  </nav>
+</header>
+<div class="shell">
+  <aside class="side">
+        <h4>Guide</h4>
+        <a href="index.html">Introduction</a>
+        <a href="getting-started.html">Getting started</a>
+        <a href="tour.html">Language tour</a>
+        <a href="functions.html">Functions</a>
+        <a href="collections.html">Collections</a>
+        <a href="objects.html">Objects</a>
+        <a href="modules.html">Modules and stdlib</a>
+        <a href="errors.html">Errors and safety</a>
+        <h4>Systems</h4>
+        <a href="memory.html">Memory model</a>
+        <a href="concurrency.html">Concurrency</a>
+        <a href="native.html">Native backend</a>
+        <a href="ir.html">The IR</a>
+        <a href="embedding.html">Embedding</a>
+        <h4>Reference</h4>
+        <a href="builtins.html">Builtin functions</a>
+        <a href="cli.html">Command line</a>
+        <a href="performance.html">Performance</a>
+  </aside>
+  <article>
+<h1>Builtin functions</h1>
+<p class="lede">Every function the runtime installs before your first line runs, with the checks each one performs.</p>
+
+<p>Everything on this page is registered before the first line of your program runs. There are no
+imports to write and no namespaces to open, apart from the four modules at the bottom of the page.
+Press <kbd>/</kbd> to jump to the search box.</p>
+
+<div class="note"><strong>Reading the signatures.</strong> A slash separates accepted arities.
+A question mark marks an optional argument. Every one of these functions checks its argument count
+and types and reports a mismatch by name — <code>len() takes exactly one argument</code> — rather
+than returning a sentinel.</div>
+
+<input id="fn-search" class="search" type="search" placeholder="Search 100+ functions by name or behaviour" aria-label="Search functions">
+<p id="fn-empty" style="display:none">No function matches that.</p>
+<h2 id="core">Core</h2>
+<p>Output, conversion, iteration and the list-level helpers.</p>
+<div data-group="core">
+<div class="fn" data-fn="print"><div class="sig">print<span class="args">(value, ...)</span></div><p>Writes the arguments to standard output separated by single spaces, then a newline. Returns <code>None</code>. This is the only output builtin — there is no <code>println</code>.</p><div class="ex">print(&quot;a&quot;, 1, True)
+<span class="out">a 1 True</span></div></div>
+<div class="fn" data-fn="input"><div class="sig">input<span class="args">(prompt?)</span></div><p>Prints the prompt without a newline, flushes, and reads one line from standard input with the trailing newline removed. End of input returns the empty string, not an error.</p><div class="ex">name = input("who? ")
+print("hi " + name)</div></div>
+<div class="fn" data-fn="len"><div class="sig">len<span class="args">(value)</span></div><p>Length of a string, list, dictionary, buffer or range. Fails with <code>object has no len()</code> for numbers, booleans, functions and instances.</p><div class="ex">print(len([1, 2, 3]), len(&quot;abc&quot;), len(range(0, 10, 2)))</div></div>
+<div class="fn" data-fn="str"><div class="sig">str<span class="args">(value)</span></div><p>Converts any value to its printed form. Lists and dictionaries render recursively; strings come back unchanged, not quoted.</p><div class="ex">print(str(1.5) + &quot;!&quot;)</div></div>
+<div class="fn" data-fn="int"><div class="sig">int<span class="args">(value)</span></div><p>Truncates a float toward zero, converts a numeric string, and passes an integer through. A string that does not parse is fatal: <code>pyrel: invalid integer literal</code>.</p><div class="ex">print(int("42") + int(-2.9))
+<span class="out">40</span></div></div>
+<div class="fn" data-fn="float"><div class="sig">float<span class="args">(value)</span></div><p>Converts an integer or numeric string to a float.</p><div class="ex">print(float(3) / 2)</div></div>
+<div class="fn" data-fn="type"><div class="sig">type<span class="args">(value)</span></div><p>Returns the type name as a string: <code>int</code>, <code>bool</code>, <code>NoneType</code>, <code>float</code>, <code>str</code>, <code>list</code>, <code>dict</code>, <code>range</code>, <code>buffer</code>, <code>function</code>, <code>builtin</code>, <code>class</code>, <code>instance</code> or <code>module</code>.</p><div class="ex">print(type([]), type(1), type(1.0))
+<span class="out">list int float</span></div></div>
+<div class="fn" data-fn="assert"><div class="sig">assert<span class="args">(condition, message?)</span></div><p>If the condition is falsy, prints the message (or the expression text) and exits non-zero. This is the whole testing story: <code>pyrel test</code> runs the file and judges the exit code.</p><div class="ex">assert(1 + 1 == 2)</div></div>
+<div class="fn" data-fn="range"><div class="sig">range<span class="args">(stop) / range(start, stop) / range(start, stop, step)</span></div><p>Builds a range object, not a list, so <code>range(10000000)</code> allocates a header and nothing else. It is iterable and supports <code>len</code>, but it is not subscriptable. A step of zero is a fatal error.</p><div class="ex">for i in range(2):
+    print(i)
+print(len(range(10)))</div></div>
+<div class="fn" data-fn="enumerate"><div class="sig">enumerate<span class="args">(list)</span></div><p>Returns <code>[index, value]</code> pairs as a list, so a <code>for</code> header can destructure it directly.</p><div class="ex">for i, v in enumerate([&quot;a&quot;, &quot;b&quot;]):
+    print(i, v)</div></div>
+<div class="fn" data-fn="zip"><div class="sig">zip<span class="args">(a, b)</span></div><p>Pairs two lists element by element, stopping at the shorter one. Returns a list of <code>[left, right]</code> pairs.</p><div class="ex">print(zip([1, 2], [10, 20]))</div></div>
+<div class="fn" data-fn="reversed"><div class="sig">reversed<span class="args">(list)</span></div><p>New list in reverse order. The original is untouched.</p><div class="ex">print(reversed([1, 2, 3]))</div></div>
+<div class="fn" data-fn="sorted"><div class="sig">sorted<span class="args">(list)</span></div><p>New list in ascending order. A fast radix path handles all-integer lists; everything else goes through a merge sort with a total order over the type lattice. The input is not modified and no key function is accepted — sort after mapping if you need one.</p><div class="ex">print(sorted([3, 1, 2]))
+<span class="out">[1, 2, 3]</span></div></div>
+<div class="fn" data-fn="map"><div class="sig">map<span class="args">(fn, list)</span></div><p>New list of <code>fn(x)</code>. The free function form of the <code>select</code> method.</p><div class="ex">print(map(lambda v: v * 2, [1, 2]))</div></div>
+<div class="fn" data-fn="filter"><div class="sig">filter<span class="args">(fn, list)</span></div><p>New list of the elements where <code>fn(x)</code> is truthy. The free function form of <code>where</code>.</p><div class="ex">print(filter(lambda v: v &gt; 1, [1, 2, 3]))</div></div>
+<div class="fn" data-fn="reduce"><div class="sig">reduce<span class="args">(fn, list, initial)</span></div><p>Left fold: <code>fn(accumulator, element)</code> for every element, starting from <code>initial</code>. Returns the accumulator.</p><div class="ex">print(reduce(lambda a, b: a + b, [1, 2, 3], 0))</div></div>
+<div class="fn" data-fn="sum"><div class="sig">sum<span class="args">(list)</span></div><p>Adds every element. Integers stay integers; the first float switches the accumulator to float. An empty list sums to <code>0</code>.</p><div class="ex">print(sum([1, 2, 3]))</div></div>
+<div class="fn" data-fn="abs"><div class="sig">abs<span class="args">(number)</span></div><p>Absolute value, preserving int or float.</p><div class="ex">print(abs(-7))</div></div>
+<div class="fn" data-fn="min"><div class="sig">min<span class="args">(a, b) / min(list)</span></div><p>Two arguments compare directly; one list argument scans it. Mixed int and float compare numerically. An empty list is a fatal error.</p><div class="ex">print(min(3, 5), min([4, 2, 9]))</div></div>
+<div class="fn" data-fn="max"><div class="sig">max<span class="args">(a, b) / max(list)</span></div><p>The mirror of <code>min</code>.</p><div class="ex">print(max(3, 5), max([4, 2, 9]))</div></div>
+<div class="fn" data-fn="sqrt"><div class="sig">sqrt<span class="args">(number)</span></div><p>Square root as a float. A negative argument is a fatal error rather than NaN.</p><div class="ex">print(sqrt(16.0))</div></div>
+<div class="fn" data-fn="exp"><div class="sig">exp<span class="args">(number)</span></div><p>e raised to the argument.</p><div class="ex">print(exp(0.0))</div></div>
+<div class="fn" data-fn="log"><div class="sig">log<span class="args">(number)</span></div><p>Natural logarithm. Zero or negative is a fatal error.</p><div class="ex">print(log(1.0))</div></div>
+<div class="fn" data-fn="rand"><div class="sig">rand<span class="args">()</span></div><p>Pseudo-random float in <code>[0, 1)</code>. It takes no arguments and ignores any you pass. Seeded from the clock on first use; <code>seed()</code> makes a run repeatable.</p><div class="ex">seed(7)
+print(rand())</div></div>
+<div class="fn" data-fn="seed"><div class="sig">seed<span class="args">(n)</span></div><p>Reseeds the generator with an integer. Returns <code>None</code>.</p></div>
+<div class="fn" data-fn="keys"><div class="sig">keys<span class="args">(dict)</span></div><p>List of keys in insertion order.</p><div class="ex">print(keys({&quot;a&quot;: 1}))</div></div>
+<div class="fn" data-fn="values"><div class="sig">values<span class="args">(dict)</span></div><p>List of values in insertion order.</p><div class="ex">print(values({&quot;a&quot;: 1}))</div></div>
+<div class="fn" data-fn="get"><div class="sig">get<span class="args">(dict, key, default)</span></div><p>Value for the key, or the default when the key is absent. This is the escape hatch from the fatal missing-key error.</p><div class="ex">print(get({&quot;a&quot;: 1}, &quot;b&quot;, 0))</div></div>
+<div class="fn" data-fn="delete"><div class="sig">delete<span class="args">(dict, key)</span></div><p>Removes the key. Removing a key that is not there is silent — <code>delete</code> is the one dictionary operation that does not report a miss.</p></div>
+<div class="fn" data-fn="join"><div class="sig">join<span class="args">(separator, list)</span></div><p>Concatenates the string forms of the elements with the separator between them.</p><div class="ex">print(join([&quot;a&quot;, &quot;b&quot;], &quot;-&quot;))</div></div>
+<div class="fn" data-fn="split"><div class="sig">split<span class="args">(text, separator?)</span></div><p>Splits on the separator, a single space by default. Consecutive separators produce empty fields, and a trailing separator produces a final empty field.</p><div class="ex">print(split("a,b,c", ","))
+<span class="out">['a', 'b', 'c']</span></div></div>
+<div class="fn" data-fn="format"><div class="sig">format<span class="args">(template, value, ...)</span></div><p>Replaces <code>{0}</code>, <code>{1}</code> and so on with the corresponding argument. An index past the last argument is left in the output verbatim, not an error.</p><div class="ex">print(format(&quot;{0}-{1}&quot;, 7, 9))</div></div>
+</div><h2 id="strings">String methods</h2>
+<p>Attached to string values. The free-function forms live in Core and do the same work with the receiver in a different position.</p>
+<div data-group="strings">
+<div class="fn" data-fn="upper"><div class="sig">text.upper<span class="args">()</span></div><p>Uppercase copy. ASCII only; bytes above 127 pass through.</p><div class="ex">print(&quot;hi&quot;.upper())</div></div>
+<div class="fn" data-fn="lower"><div class="sig">text.lower<span class="args">()</span></div><p>Lowercase copy, same ASCII-only rule.</p><div class="ex">print(&quot;HO&quot;.lower())</div></div>
+<div class="fn" data-fn="strip"><div class="sig">text.strip<span class="args">()</span></div><p>Removes leading and trailing whitespace.</p><div class="ex">print(&quot;[&quot; + &quot;  x  &quot;.strip() + &quot;]&quot;)</div></div>
+<div class="fn" data-fn="join"><div class="sig">text.join<span class="args">(list)</span></div><p>Method form: uses <code>text</code> as the separator.</p><div class="ex">print(&quot;-&quot;.join([&quot;a&quot;, &quot;b&quot;]))</div></div>
+<div class="fn" data-fn="split"><div class="sig">text.split<span class="args">(separator?)</span></div><p>Method form of <code>split</code>.</p><div class="ex">print(&quot;a,b&quot;.split(&quot;,&quot;))</div></div>
+</div><h2 id="lists">List methods</h2>
+<p>Mutating methods return <code>None</code>; transforming methods return a new list. That split is consistent, so a chain only works where a new list comes out the other side.</p>
+<div data-group="lists">
+<div class="fn" data-fn="append"><div class="sig">list.append<span class="args">(value)</span></div><p>Adds one element at the end, in place. Returns <code>None</code>.</p><div class="ex">xs = [1]
+xs.append(2)
+print(xs)</div></div>
+<div class="fn" data-fn="pop"><div class="sig">list.pop<span class="args">()</span></div><p>Removes and returns the last element. An empty list is a fatal error.</p><div class="ex">xs = [1, 2]
+print(xs.pop())</div></div>
+<div class="fn" data-fn="clear"><div class="sig">list.clear<span class="args">()</span></div><p>Drops every element, keeping the list object itself.</p></div>
+<div class="fn" data-fn="reverse"><div class="sig">list.reverse<span class="args">()</span></div><p>Reverses in place. Returns <code>None</code>, not the list.</p><div class="ex">xs = [1, 2, 3]
+xs.reverse()
+print(xs)</div></div>
+<div class="fn" data-fn="where"><div class="sig">list.where<span class="args">(fn)</span></div><p>New list of the elements where <code>fn(x)</code> is truthy.</p><div class="ex">print([1, 2, 3, 4].where(lambda v: v % 2 == 0))</div></div>
+<div class="fn" data-fn="select"><div class="sig">list.select<span class="args">(fn)</span></div><p>New list of <code>fn(x)</code>.</p><div class="ex">print([1, 2, 3].select(lambda v: v * v))</div></div>
+<div class="fn" data-fn="orderby"><div class="sig">list.orderby<span class="args">()</span></div><p>Sorted copy of the list. The method takes no key function; it is <code>sorted</code> with the receiver as the argument.</p><div class="ex">print([3, 1, 2].orderby())</div></div>
+<div class="fn" data-fn="first"><div class="sig">list.first<span class="args">()</span></div><p>First element, or <code>None</code> when the list is empty.</p><div class="ex">print([1, 2].first())</div></div>
+<div class="fn" data-fn="last"><div class="sig">list.last<span class="args">()</span></div><p>Last element, or <code>None</code> when the list is empty.</p><div class="ex">print([1, 2].last())</div></div>
+<div class="fn" data-fn="count"><div class="sig">list.count<span class="args">()</span></div><p>Number of elements. Same as <code>len</code>.</p><div class="ex">print([1, 2, 3].count())</div></div>
+<div class="fn" data-fn="any"><div class="sig">list.any<span class="args">(fn?)</span></div><p>True when the predicate holds for at least one element. Without a predicate it tests the elements themselves for truthiness.</p><div class="ex">print([0, 1].any(), [0, 0].any())</div></div>
+<div class="fn" data-fn="all"><div class="sig">list.all<span class="args">(fn?)</span></div><p>True when the predicate holds for every element. An empty list returns <code>True</code>, matching the usual vacuous-truth convention.</p><div class="ex">print([1, 2].all(), [1, 0].all())</div></div>
+</div><h2 id="math">math module</h2>
+<p>Float maths. Import it: <code>import math</code>.</p>
+<div data-group="math">
+<div class="fn" data-fn="math.pi"><div class="sig">math.pi</div><p>3.141592653589793 as a float constant.</p></div>
+<div class="fn" data-fn="math.e"><div class="sig">math.e</div><p>2.718281828459045 as a float constant.</p></div>
+<div class="fn" data-fn="math.sqrt"><div class="sig">math.sqrt<span class="args">(x)</span></div><p>Same implementation as the global <code>sqrt</code>.</p></div>
+<div class="fn" data-fn="math.pow"><div class="sig">math.pow<span class="args">(x, y)</span></div><p>Float power. <code>x ** y</code> in source resolves to the same routine when either operand is a float.</p></div>
+<div class="fn" data-fn="math.floor"><div class="sig">math.floor<span class="args">(x)</span></div><p>Largest integer not greater than <code>x</code>.</p></div>
+<div class="fn" data-fn="math.ceil"><div class="sig">math.ceil<span class="args">(x)</span></div><p>Smallest integer not less than <code>x</code>.</p></div>
+<div class="fn" data-fn="math.round"><div class="sig">math.round<span class="args">(x)</span></div><p>Nearest integer, halves away from zero.</p></div>
+</div><h2 id="mathx">Maths without a module</h2>
+<p>Integer and angle helpers that are global builtins rather than members of <code>math</code>.</p>
+<div data-group="mathx">
+<div class="fn" data-fn="gcd"><div class="sig">gcd<span class="args">(a, b)</span></div><p>Greatest common divisor of two integers, always non-negative.</p><div class="ex">print(gcd(84, 36))</div></div>
+<div class="fn" data-fn="lcm"><div class="sig">lcm<span class="args">(a, b)</span></div><p>Least common multiple. <code>lcm(0, 0)</code> is <code>0</code>.</p><div class="ex">print(lcm(4, 6))</div></div>
+<div class="fn" data-fn="clamp"><div class="sig">clamp<span class="args">(value, low, high)</span></div><p>The value forced into the inclusive interval, preserving int or float.</p><div class="ex">print(clamp(12, 0, 10))</div></div>
+<div class="fn" data-fn="lerp"><div class="sig">lerp<span class="args">(a, b, t)</span></div><p>Linear interpolation <code>a + (b - a) * t</code>. <code>t</code> is not clamped.</p><div class="ex">print(lerp(0.0, 10.0, 0.25))</div></div>
+<div class="fn" data-fn="degrees"><div class="sig">degrees<span class="args">(radians)</span></div><p>Radians to degrees.</p><div class="ex">print(degrees(3.141592653589793))</div></div>
+<div class="fn" data-fn="radians"><div class="sig">radians<span class="args">(degrees)</span></div><p>Degrees to radians.</p><div class="ex">print(radians(180.0))</div></div>
+<div class="fn" data-fn="hypot"><div class="sig">hypot<span class="args">(a, b)</span></div><p>Length of the hypotenuse without intermediate overflow.</p><div class="ex">print(hypot(3.0, 4.0))</div></div>
+<div class="fn" data-fn="sign"><div class="sig">sign<span class="args">(x)</span></div><p><code>-1</code>, <code>0</code> or <code>1</code> as an integer.</p><div class="ex">print(sign(-3.5))</div></div>
+</div><h2 id="files">Files, paths and the system</h2>
+<p>Blocking, unguarded, and deliberately thin. Every failure that the operating system reports becomes a fatal error except where noted.</p>
+<div data-group="files">
+<div class="fn" data-fn="read_file"><div class="sig">read_file<span class="args">(path)</span></div><p>Whole file as a string. A missing or unreadable file is a fatal error.</p><div class="ex">write_file(&quot;note.txt&quot;, &quot;hi&quot;)
+print(read_file(&quot;note.txt&quot;))</div></div>
+<div class="fn" data-fn="write_file"><div class="sig">write_file<span class="args">(path, contents)</span></div><p>Overwrites the file, creating it if needed. Returns <code>None</code>. The runtime has no directory-creation call: the parent must exist.</p></div>
+<div class="fn" data-fn="append_file"><div class="sig">append_file<span class="args">(path, contents)</span></div><p>Appends, creating the file when absent.</p></div>
+<div class="fn" data-fn="file_exists"><div class="sig">file_exists<span class="args">(path)</span></div><p>True when the path opens for reading. Directories report false; use <code>path_isdir</code> for those.</p><div class="ex">print(file_exists(&quot;note.txt&quot;))</div></div>
+<div class="fn" data-fn="os_getenv"><div class="sig">os_getenv<span class="args">(name)</span></div><p>Environment variable value, or the empty string when unset.</p><div class="ex">print(os_getenv(&quot;PATH&quot;) != &quot;&quot;)</div></div>
+<div class="fn" data-fn="os_cwd"><div class="sig">os_cwd<span class="args">()</span></div><p>Current working directory as an absolute path.</p></div>
+<div class="fn" data-fn="os_chdir"><div class="sig">os_chdir<span class="args">(path)</span></div><p>Changes the working directory. Failure is fatal.</p></div>
+<div class="fn" data-fn="os_list_dir"><div class="sig">os_list_dir<span class="args">(path?)</span></div><p>Names in a directory, without <code>.</code> and <code>..</code>. A path that does not open yields an empty list rather than an error, so test with <code>path_isdir</code> first.</p><div class="ex">print(os_list_dir(&quot;.&quot;)[0:3])</div></div>
+<div class="fn" data-fn="os_remove"><div class="sig">os_remove<span class="args">(path)</span></div><p>Deletes a file. Failure is fatal.</p></div>
+<div class="fn" data-fn="os_sleep"><div class="sig">os_sleep<span class="args">(milliseconds)</span></div><p>Suspends the calling thread.</p></div>
+<div class="fn" data-fn="os_system"><div class="sig">os_system<span class="args">(command)</span></div><p>Runs a shell command and returns its exit status.</p></div>
+<div class="fn" data-fn="path_join"><div class="sig">path_join<span class="args">(part, ...)</span></div><p>Joins path components with the platform separator and collapses duplicate separators. Arguments are joined left to right; an absolute later part does not reset the result.</p><div class="ex">print(path_join(&quot;a&quot;, &quot;b&quot;, &quot;c.txt&quot;))</div></div>
+<div class="fn" data-fn="path_isdir"><div class="sig">path_isdir<span class="args">(path)</span></div><p>True when the path exists and is a directory.</p></div>
+<div class="fn" data-fn="path_dirname"><div class="sig">path_dirname<span class="args">(path)</span></div><p>Everything before the last separator.</p></div>
+<div class="fn" data-fn="path_basename"><div class="sig">path_basename<span class="args">(path)</span></div><p>Everything after the last separator.</p></div>
+<div class="fn" data-fn="path_extname"><div class="sig">path_extname<span class="args">(path)</span></div><p>The extension including the dot, or the empty string when there is none.</p></div>
+<div class="fn" data-fn="path_absolute"><div class="sig">path_absolute<span class="args">(path)</span></div><p>Resolves a relative path against the working directory. Symlinks and <code>..</code> are not normalised.</p></div>
+</div><h2 id="data">JSON, CSV, regex, hashing and bytes</h2>
+<p>Parsers and encoders implemented in the runtime, with no dependency on an external library.</p>
+<div data-group="data">
+<div class="fn" data-fn="json_parse"><div class="sig">json_parse<span class="args">(text)</span></div><p>Parses JSON into Pyrel values: objects become dictionaries, arrays become lists, <code>null</code> becomes <code>None</code>, numbers become int or float depending on the literal. Malformed input is a fatal error with the byte offset.</p><div class="ex">v = json_parse(&quot;{\&quot;a\&quot;: [1, 2]}&quot;)
+print(v[&quot;a&quot;][1])</div></div>
+<div class="fn" data-fn="json_stringify"><div class="sig">json_stringify<span class="args">(value)</span></div><p>The inverse. Dictionaries serialise in insertion order, so the output is stable for a stable program. Only the types JSON has can be serialised; a function or class in the tree is fatal.</p><div class="ex">print(json_stringify({&quot;a&quot;: 1}))</div></div>
+<div class="fn" data-fn="csv_parse"><div class="sig">csv_parse<span class="args">(text)</span></div><p>Rows as a list of lists of strings. Handles quoted fields with embedded commas and doubled quotes. The trailing newline does not produce a final empty row.</p><div class="ex">print(csv_parse(&quot;a,b\n1,2&quot;)[1][0])</div></div>
+<div class="fn" data-fn="csv_stringify"><div class="sig">csv_stringify<span class="args">(rows)</span></div><p>Quotes fields only when they contain a comma, quote or newline.</p><div class="ex">print(csv_stringify([[&quot;a&quot;, &quot;b&quot;], [1, 2]]))</div></div>
+<div class="fn" data-fn="regex_match"><div class="sig">regex_match<span class="args">(pattern, text)</span></div><p>True when the pattern matches anywhere in the text. Anchor with <code>^</code> and <code>$</code> for a whole-string test.</p><div class="ex">print(regex_match(&quot;^ab+c$&quot;, &quot;abbbc&quot;))</div></div>
+<div class="fn" data-fn="regex_find"><div class="sig">regex_find<span class="args">(pattern, text)</span></div><p>Returns a two-element <code>[start, end]</code> index pair for the first match, or <code>None</code> when nothing matches. It does not return the matched text, so slice the string with the pair. Groups and alternation are not supported; character classes, anchors and quantifiers are.</p><div class="ex">span = regex_find("[0-9]+", "x42y7")
+print(span)
+<span class="out">[1, 3]</span></div></div>
+<div class="fn" data-fn="hash"><div class="sig">hash<span class="args">(value)</span></div><p>64-bit string hash as an integer. Stable across runs, unlike <code>rand</code>.</p><div class="ex">print(hash(&quot;abc&quot;) == hash(&quot;abc&quot;))</div></div>
+<div class="fn" data-fn="crc32"><div class="sig">crc32<span class="args">(value)</span></div><p>CRC-32 of the value's printed bytes.</p><div class="ex">print(crc32(&quot;abc&quot;))</div></div>
+<div class="fn" data-fn="hex"><div class="sig">hex<span class="args">(integer)</span></div><p>Lowercase hexadecimal with a <code>0x</code> prefix. The value is formatted as unsigned 64-bit, so a negative integer prints as its two's-complement bit pattern: <code>hex(-1)</code> is <code>0xffffffffffffffff</code>.</p><div class="ex">print(hex(255), hex(-1))
+<span class="out">0xff 0xffffffffffffffff</span></div></div>
+<div class="fn" data-fn="buffer"><div class="sig">buffer<span class="args">(size)</span></div><p>A zeroed byte buffer. Indexing reads and writes one byte at a time; writes mask to the low eight bits.</p><div class="ex">b = buffer(3)
+b[1] = 65
+print(bytes(b))</div></div>
+<div class="fn" data-fn="bytes"><div class="sig">bytes<span class="args">(buffer)</span></div><p>The buffer contents as a list of integers.</p></div>
+<div class="fn" data-fn="frombytes"><div class="sig">frombytes<span class="args">(list)</span></div><p>A buffer whose bytes come from a list. Elements that are not integers become zero.</p><div class="ex">print(bytes(frombytes([72, 105])))</div></div>
+<div class="fn" data-fn="urlencode"><div class="sig">urlencode<span class="args">(text)</span></div><p>Percent-encodes everything outside the unreserved set, spaces become <code>%20</code> (not <code>+</code>).</p><div class="ex">print(urlencode(&quot;a b&quot;))</div></div>
+</div><h2 id="http">HTTP</h2>
+<p>A blocking client and a single-threaded server, both enough for tools and not enough for a service.</p>
+<div data-group="http">
+<div class="fn" data-fn="http_get"><div class="sig">http_get<span class="args">(url)</span></div><p>Fetches the body of an <code>http://</code> URL and returns it as a string. No timeout is applied beyond the operating system's, so a hung server hangs the call.</p></div>
+<div class="fn" data-fn="http_post"><div class="sig">http_post<span class="args">(url, body, headers?)</span></div><p>Posts <code>body</code> and returns the response body. The optional third argument is a dictionary of extra request headers.</p></div>
+<div class="fn" data-fn="http_request"><div class="sig">http_request<span class="args">(method, url, body?, headers?)</span></div><p>The general form behind the other two. Returns the body only — the status line is not exposed, so a 404 arrives looking like a successful page.</p></div>
+<div class="fn" data-fn="http_server"><div class="sig">http_server<span class="args">(port, handler)</span></div><p>Binds a TCP port and serves until the process exits. The handler receives one dictionary with <code>method</code>, <code>path</code>, <code>body</code> and <code>query</code>, and returns the response body. One request at a time, on the calling thread.</p></div>
+</div><h2 id="parallel">parallel module</h2>
+<p>The worker pool. Full chapter: <a href="concurrency.html">Concurrency</a>.</p>
+<div data-group="parallel">
+<div class="fn" data-fn="parallel.map"><div class="sig">parallel.map<span class="args">(fn, list)</span></div><p>Applies <code>fn</code> across the pool and returns the results in input order.</p></div>
+<div class="fn" data-fn="parallel.filter"><div class="sig">parallel.filter<span class="args">(fn, list)</span></div><p>Keeps the elements where the predicate is truthy, in input order.</p></div>
+<div class="fn" data-fn="parallel.for_each"><div class="sig">parallel.for_each<span class="args">(fn, list)</span></div><p>Runs for the side effects and returns <code>None</code>.</p></div>
+<div class="fn" data-fn="parallel.reduce"><div class="sig">parallel.reduce<span class="args">(fn, list, initial)</span></div><p>Folds partial results per worker, then combines them on the calling thread. The function must be associative for the answer to be deterministic.</p></div>
+<div class="fn" data-fn="parallel.workers"><div class="sig">parallel.workers<span class="args">()</span></div><p>Workers in the pool, including the calling thread.</p></div>
+<div class="fn" data-fn="parallel.set_workers"><div class="sig">parallel.set_workers<span class="args">(n)</span></div><p>Sizes the pool. Must run before the first job, because the pool is created once and never resized.</p></div>
+</div><h2 id="sys">sys and time modules</h2>
+<p>Process facts and clocks.</p>
+<div data-group="sys">
+<div class="fn" data-fn="sys.version"><div class="sig">sys.version</div><p>The string <code>pyrel 1.0</code>.</p></div>
+<div class="fn" data-fn="sys.platform"><div class="sig">sys.platform</div><p>The build target: <code>windows</code>, <code>linux</code> or <code>macos</code>.</p></div>
+<div class="fn" data-fn="sys.argv"><div class="sig">sys.argv</div><p>Command-line arguments as a list. The first element is the program name, matching C.</p></div>
+<div class="fn" data-fn="sys.exit"><div class="sig">sys.exit<span class="args">(code?)</span></div><p>Terminates the process. Defaults to zero. This is the only way out that runs the worker-pool teardown.</p></div>
+<div class="fn" data-fn="time.now"><div class="sig">time.now<span class="args">()</span></div><p>Seconds since the Unix epoch as a float.</p></div>
+<div class="fn" data-fn="time.ticks"><div class="sig">time.ticks<span class="args">()</span></div><p>Milliseconds on the monotonic clock. Use it for durations; <code>now</code> can jump backwards when the system clock is adjusted.</p></div>
+<div class="fn" data-fn="time.nanos"><div class="sig">time.nanos<span class="args">()</span></div><p>Nanoseconds on the monotonic clock.</p></div>
+</div>
+  </article>
+</div>
+<footer>
+  <div class="in">
+    <span>Pyrel is free software under the GPLv3. Source at <a href="https://github.com/gnomegnomeII/pyrel">gnomegnomeII/pyrel</a>.</span>
+    <span class="links">
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+    </span>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

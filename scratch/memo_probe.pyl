@@ -1,0 +1,16 @@
+import time
+
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+t0 = time.nanos()
+a = fib(32)
+d1 = time.nanos() - t0
+t0 = time.nanos()
+b = fib(32)
+d2 = time.nanos() - t0
+print(str(a) + " " + str(b))
+print("first us " + str(d1 / 1000))
+print("second us " + str(d2 / 1000))

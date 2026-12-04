@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collections — Pyrel</title>
+<meta name="description" content="Pyrel collections: lists, dictionaries, iteration, sorting, string helpers and the standard library modules.">
+<link rel="icon" href="assets/pyrel-icon-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/pyrel-icon-256.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="assets/pyrel-mark.png" alt="">pyrel</a>
+  <nav>
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+      <a class="gh" href="https://github.com/gnomegnomeII/pyrel">GitHub</a>
+  </nav>
+</header>
+<div class="shell">
+  <aside class="side">
+        <h4>Guide</h4>
+        <a href="index.html">Introduction</a>
+        <a href="getting-started.html">Getting started</a>
+        <a href="tour.html">Language tour</a>
+        <a href="functions.html">Functions</a>
+        <a href="collections.html">Collections</a>
+        <a href="objects.html">Objects</a>
+        <a href="modules.html">Modules and stdlib</a>
+        <a href="errors.html">Errors and safety</a>
+        <h4>Systems</h4>
+        <a href="memory.html">Memory model</a>
+        <a href="concurrency.html">Concurrency</a>
+        <a href="native.html">Native backend</a>
+        <a href="ir.html">The IR</a>
+        <a href="embedding.html">Embedding</a>
+        <h4>Reference</h4>
+        <a href="builtins.html">Builtin functions</a>
+        <a href="cli.html">Command line</a>
+        <a href="performance.html">Performance</a>
+  </aside>
+  <article>
+<h1>Collections</h1>
+<p class="lede">Lists, dictionaries, slicing, sorting and the string helpers — with the exact failure modes.</p>
+
+<p>Lists and dictionaries are the two containers. Both live in the arena, both grow by
+copying, and neither is reference-counted.</p>
+
+<h2>Lists</h2>
+
+<pre><code>xs = [3, 1, 2]
+xs.append(4)
+xs[0] = 9
+print(xs)
+print(xs[1:3])
+print(len(xs))</code></pre>
+
+<pre><code>[9, 1, 2, 4]
+[1, 2]
+4</code></pre>
+
+<p>Indexing is bounds-checked on every access. Reading past the end is a fatal error with
+the index in the message; it can never return junk:</p>
+
+<pre><code>pyrel: list index out of range</code></pre>
+
+<h3>List methods</h3>
+
+<table>
+<thead><tr><th>method</th><th>result</th></tr></thead>
+<tbody>
+<tr><td><code>append(x)</code></td><td>adds one element, returns None</td></tr>
+<tr><td><code>pop()</code></td><td>removes and returns the last element</td></tr>
+<tr><td><code>clear()</code></td><td>removes everything</td></tr>
+<tr><td><code>reverse()</code></td><td>reverses in place</td></tr>
+<tr><td><code>where(fn)</code></td><td>new list of elements where <code>fn</code> is truthy</td></tr>
+<tr><td><code>select(fn)</code></td><td>new list of <code>fn(x)</code> for each element</td></tr>
+<tr><td><code>orderby()</code></td><td>new list in ascending order; takes no key function</td></tr>
+<tr><td><code>first()</code>, <code>last()</code></td><td>endpoints, or None when the list is empty</td></tr>
+<tr><td><code>count()</code></td><td>element count</td></tr>
+<tr><td><code>any(fn)</code>, <code>all(fn)</code></td><td>predicate over the list; <code>fn</code> optional</td></tr>
+</tbody>
+</table>
+
+<p><code>where</code> and <code>select</code> return new lists and leave the original
+alone, so they chain cleanly. The mutating methods return <code>None</code>, which means
+<code>xs.append(1).append(2)</code> fails — chain only the transforming ones.</p>
+
+<pre><code>xs = [1, 2, 3, 4, 5, 6]
+print(xs.where(lambda v: v % 2 == 0).select(lambda v: v * 10))</code></pre>
+
+<pre><code>[20, 40, 60]</code></pre>
+
+<h2>Dictionaries</h2>
+
+<pre><code>d = {"a": 1, "b": 2}
+d["c"] = 3
+print(d["a"])
+print(sorted(keys(d)))
+print(values(d))
+print("b" in d)
+delete(d, "b")
+print(len(d))</code></pre>
+
+<pre><code>1
+['a', 'b', 'c']
+[1, 2, 3]
+True
+2</code></pre>
+
+<p>Iteration order is hash order, and it is not insertion order. Two dictionaries built
+from the same pairs in a different sequence will usually list their keys differently, so
+sort the keys when the order is going to be visible:</p>
+
+<pre><code>d = {}
+d["one"] = 1
+d["two"] = 2
+d["three"] = 3
+print(sorted(keys(d)))</code></pre>
+
+<pre><code>['one', 'three', 'two']</code></pre>
+
+<p>Keys are strings or integers. Reads are fatal rather than returning <code>None</code>,
+which is the one place Pyrel is stricter than Python:</p>
+
+<pre><code>pyrel: dictionary key not found</code></pre>
+
+<p>Use <code>get(d, key, default)</code> when absence is expected. Removing a key that is
+not there is silent — <code>delete</code> does not report the miss.</p>
+
+<h2>Iteration</h2>
+
+<p>Loop targets are single names. There is no tuple unpacking in a <code>for</code> header,
+so the helpers that produce pairs are indexed inside the body:</p>
+
+<pre><code>for pair in enumerate(["a", "b"]):
+    print(str(pair[0]) + " " + pair[1])
+
+for pair in zip([1, 2], [10, 20]):
+    print(pair[0] + pair[1])
+
+for k in keys({"x": 1, "y": 2}):
+    print(k)</code></pre>
+
+<pre><code>0 a
+1 b
+11
+22
+x
+y</code></pre>
+
+<p>The last two lines show hash order again — a two-key dictionary may print either way
+round. Dictionaries are not iterable themselves; <code>keys</code> is the way in.</p>
+
+<h2>Sorting</h2>
+
+<pre><code>xs = [3, 1, 2]
+print(sorted(xs))
+print(xs.orderby())
+print(sorted([3.5, 1, 2]))</code></pre>
+
+<pre><code>[1, 2, 3]
+[1, 2, 3]
+[1, 2, 3.5]</code></pre>
+
+<p><code>sorted</code> returns a new list and accepts exactly one argument. There is no key
+function — map into a list of pairs, sort, and map back if you need a custom order.
+All-integer lists sort through a radix path; everything else goes through a merge sort.
+Mixed int and float compare numerically, strings compare bytewise.</p>
+
+<h2>Text</h2>
+
+<pre><code>parts = split("a,b,c", ",")
+print(parts)
+print(join(parts, "-"))
+print("hi".upper() + "HO".lower())
+print("  padded  ".strip())
+print(format("{0}-{1}", 7, 9))</code></pre>
+
+<pre><code>['a', 'b', 'c']
+a-b-c
+hiho
+padded
+7-9</code></pre>
+
+<p><code>split</code> defaults to a single space as its separator, and consecutive
+separators produce empty fields. The case and whitespace helpers are methods on the string;
+<code>join</code>, <code>split</code> and <code>format</code> exist in both forms, with the
+receiver first in the method and last in the function. Both are listed in the
+<a href="builtins.html">reference</a>.</p>
+
+<h2>The standard library</h2>
+
+<p><code>stdlib/lists.pyl</code>, <code>strings.pyl</code>, <code>stats.pyl</code> and
+<code>tensrflow.pyl</code> are ordinary Pyrel modules built on these primitives. Read
+them before writing your own helper — they are short, and they show the idioms.</p>
+
+  </article>
+</div>
+<footer>
+  <div class="in">
+    <span>Pyrel is free software under the GPLv3. Source at <a href="https://github.com/gnomegnomeII/pyrel">gnomegnomeII/pyrel</a>.</span>
+    <span class="links">
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+    </span>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

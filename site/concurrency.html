@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concurrency — Pyrel</title>
+<meta name="description" content="Pyrel concurrency: the parallel module, the persistent worker pool, its rules and its shutdown path.">
+<link rel="icon" href="assets/pyrel-icon-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/pyrel-icon-256.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="assets/pyrel-mark.png" alt="">pyrel</a>
+  <nav>
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+      <a class="gh" href="https://github.com/gnomegnomeII/pyrel">GitHub</a>
+  </nav>
+</header>
+<div class="shell">
+  <aside class="side">
+        <h4>Guide</h4>
+        <a href="index.html">Introduction</a>
+        <a href="getting-started.html">Getting started</a>
+        <a href="tour.html">Language tour</a>
+        <a href="functions.html">Functions</a>
+        <a href="collections.html">Collections</a>
+        <a href="objects.html">Objects</a>
+        <a href="modules.html">Modules and stdlib</a>
+        <a href="errors.html">Errors and safety</a>
+        <h4>Systems</h4>
+        <a href="memory.html">Memory model</a>
+        <a href="concurrency.html">Concurrency</a>
+        <a href="native.html">Native backend</a>
+        <a href="ir.html">The IR</a>
+        <a href="embedding.html">Embedding</a>
+        <h4>Reference</h4>
+        <a href="builtins.html">Builtin functions</a>
+        <a href="cli.html">Command line</a>
+        <a href="performance.html">Performance</a>
+  </aside>
+  <article>
+<h1>Concurrency</h1>
+<p class="lede">A persistent pool, equal index ranges, no work stealing, and a runtime that refuses unsynchronised global writes.</p>
+
+<p>The <code>parallel</code> module runs a function over a list on a pool of worker
+threads. It is built for the shape that actually parallelises well — a pure function over
+independent elements — and it refuses the shapes that do not.</p>
+
+<h2>The module</h2>
+
+<table>
+<thead><tr><th>call</th><th>returns</th></tr></thead>
+<tbody>
+<tr><td><code>parallel.map(fn, xs)</code></td><td>list of <code>fn(x)</code></td></tr>
+<tr><td><code>parallel.filter(fn, xs)</code></td><td>elements where <code>fn(x)</code> is truthy</td></tr>
+<tr><td><code>parallel.for_each(fn, xs)</code></td><td>None; runs for the side effects</td></tr>
+<tr><td><code>parallel.reduce(fn, xs, init)</code></td><td>folded value</td></tr>
+<tr><td><code>parallel.workers()</code></td><td>threads in the pool, including the caller</td></tr>
+<tr><td><code>parallel.set_workers(n)</code></td><td>None; must run before the first job</td></tr>
+</tbody>
+</table>
+
+<pre><code>import parallel
+
+def scale(v):
+    return v * v + 1
+
+xs = range(1000)
+print(parallel.map(scale, xs)[:5])
+print(parallel.workers())</code></pre>
+
+<h2>The pool</h2>
+
+<p>The pool is created on first use, sized to the machine's core count minus the calling
+thread, capped at 64. It is persistent: workers park on a condition variable between jobs
+and wake when work arrives. Creating a pool per call would cost more than most jobs.</p>
+
+<p>Work is split into contiguous index ranges, one per worker, with the caller taking a
+share. For a list of <em>n</em> elements and <em>k</em> workers each range is about
+<em>n/k</em> long. There is no work stealing: ranges are equal-sized, so a very uneven
+function will leave workers idle at the end.</p>
+
+<h2>What the runtime refuses</h2>
+
+<p>Threads share globals, and unsynchronised writes to a global from several workers is a
+data race. Rather than let it happen, the runtime checks:</p>
+
+<pre><code>pyrel: cannot assign to global 'total' from a worker thread</code></pre>
+
+<p>A worker may read a global that was defined before the job started. It may not assign
+one. That rule catches the most common parallel bug — an accumulator — at the first write
+instead of at the wrong answer.</p>
+
+<p>To accumulate, return values and combine them. <code>parallel.reduce</code> exists for
+exactly this: it folds per-worker partial results on the calling thread.</p>
+
+<pre><code>import parallel
+
+def add(a, b):
+    return a + b
+
+xs = range(1, 1001)
+print(parallel.reduce(add, xs, 0))</code></pre>
+
+<h2>Shutdown</h2>
+
+<p>Workers are woken and joined from an <code>atexit</code> hook, which is why a Pyrel
+program must leave through <code>exit()</code> rather than returning from the entry point.
+The native backend's stub does exactly that: it calls the C runtime's <code>exit</code>
+with the program's status, so stdio flushes and the pool joins in the right order.</p>
+
+<p>Shutdown sets a quit flag, wakes every worker, and waits on all handles. If a worker
+does not leave within a grace period — a bug in the runtime, not in user code — the
+process terminates that thread rather than hanging on exit.</p>
+
+<h2>When it helps</h2>
+
+<p>Parallelism pays when the per-element work is large compared to the dispatch cost.</p>
+
+<table>
+<thead><tr><th>workload</th><th>verdict</th></tr></thead>
+<tbody>
+<tr><td>integer arithmetic over 10k+ elements</td><td>scales close to linearly</td></tr>
+<tr><td>string building over 100 elements</td><td>slower than sequential; dispatch dominates</td></tr>
+<tr><td>I/O per element</td><td>unpredictable; the pool has no I/O awareness</td></tr>
+<tr><td>anything that writes a global</td><td>refused by the runtime</td></tr>
+</tbody>
+</table>
+
+<p>The measurement harness in <code>bench/par_test.pyl</code> checks that the parallel
+result matches the sequential result exactly — a correctness gate, not a speed gate. Any
+divergence is a bug, and the suite treats it as one.</p>
+
+  </article>
+</div>
+<footer>
+  <div class="in">
+    <span>Pyrel is free software under the GPLv3. Source at <a href="https://github.com/gnomegnomeII/pyrel">gnomegnomeII/pyrel</a>.</span>
+    <span class="links">
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+    </span>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

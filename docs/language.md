@@ -1,21 +1,29 @@
-# Pyrel reference
+# The Pyrel language
+
+Pyrel is meant to feel familiar if you have written Python. Indentation decides
+where a block begins and ends, `#` starts a comment, and the usual `def`,
+`class`, `if`, `while` and `for` keywords are there. It is a smaller language
+than Python, though, and a few of the differences will bite you if you assume
+otherwise. They are listed at the end. Start here for the parts that work.
 
 ## Values
 
 | type | examples |
 | --- | --- |
-| int | `1`, `-42`, `2 ** 10`, `7 // 2` |
-| float | `1.5`, `.5`, `1e3`, `2.5e-3`, `9 / 3` |
-| str | `"hello"`, `'world'`, `"a" + "b"`, `"ab" * 3` |
-| bool | `True`, `False` |
-| None | `None` |
-| list | `[1, 2, 3]`, `xs[1:4]`, `xs + [4]` |
-| function | `def`, `lambda` |
+| `int` | `1`, `-42`, `2 ** 10`, `7 // 2` |
+| `float` | `1.5`, `.5`, `1e3`, `2.5e-3`, `9 / 3` |
+| `str` | `"hello"`, `'world'`, `"a" + "b"`, `"ab" * 3` |
+| `bool` | `True`, `False` |
+| `None` | `None` |
+| `list` | `[1, 2, 3]`, `xs[1:4]`, `xs + [4]` |
+| `dict` | `{"a": 1, "b": 2}`, `d["a"]`, `d["c"] = 3` |
+| function | `def` functions and `lambda` |
 | class / instance | `class Point: ...`, `Point(1, 2)` |
-| dict | `{"a": 1, "b": 2}`, `d["a"]`, `d["c"] = 3` |
 | module | `import math as m` |
 
-Falsy values: `False`, `None`, `0`, `""`, `[]`.
+`False`, `None`, `0`, `""` and `[]` are falsy. Integers carry a 60-bit payload;
+floats print with `%g`, which is six significant digits. `hex(n)` prints the
+unsigned 64-bit form, so `hex(-1)` is `0xffffffffffffffff`.
 
 ## Statements
 
@@ -52,12 +60,12 @@ for item in [1, 2, 3]:
     print(item)
 ```
 
-`break`, `continue`, `return` and `pass` are supported. Lists support indexed
-assignment: `xs[0] = 9` and `matrix[i][j] = value`.
+`break`, `continue`, `return` and `pass` all work. Lists support indexed
+assignment, including nested indexes: `xs[0] = 9` and `matrix[i][j] = value`.
 
 ## Expressions
 
-Operators, from loosest to tightest:
+From loosest to tightest:
 
 | precedence | operators |
 | --- | --- |
@@ -70,7 +78,7 @@ Operators, from loosest to tightest:
 | unary | `not`, `-` |
 | postfix | calls, indexing, slicing, attributes |
 
-## Functions
+## Functions and classes
 
 ```python
 f = lambda x: x * 2
@@ -83,10 +91,12 @@ def apply(fn, xs):
     return out
 ```
 
-Lambdas are first-class but do not capture enclosing function locals; free
-names resolve to globals.
+Functions are first-class and recursive. Classes give you methods, `self` and
+attribute assignment. There is no inheritance. Lambdas are first-class too,
+but they do not capture enclosing function locals: a free name resolves to a
+global, not to the local of the function that created the lambda.
 
-## Collections and functional tools
+## Collections
 
 ```python
 xs = [3, 1, 2]
@@ -99,11 +109,12 @@ print(format("{0} + {1} = {2}", 1, 2, 3))
 ```
 
 List methods: `append`, `pop`, `clear`, `reverse`, `where`, `select`,
-`orderby`, `first`, `last`, `count`, `any`, `all`.
+`orderby`, `first`, `last`, `count`, `any`, `all`. String methods: `upper`,
+`lower`, `strip`, `join`, `split`. `map`, `filter` and `reduce` are available as
+builtins. Dictionaries have `keys`, `values`, `get` and `delete`, and `key in d`
+tests membership.
 
-String methods: `upper`, `lower`, `strip`, `join`, `split`.
-
-## Modules
+## Modules and the standard library
 
 ```python
 import math
@@ -115,18 +126,12 @@ print(m.floor(2.9))
 print(sqrt(81.0))
 ```
 
-Built-in modules: `math`, `sys`, `time`. `sys.argv` is a list of command-line
-arguments. File helpers: `read_file`, `write_file`, `append_file`, `file_exists`.
-
-Dictionaries: `keys`, `values`, `get`, `delete`, and `key in dict`.
-
-JSON is handled natively by `json_parse(text)` and `json_stringify(value)`.
-JSON objects become k dictionaries, arrays become lists, `null` becomes `None`.
-
-OS helpers: `os_cwd`, `os_chdir`, `os_getenv`, `os_system`, `os_list_dir`,
-`os_remove`, `os_sleep`.
-
-### tensrFlow
+Built-in modules are `math`, `sys` and `time`. `sys.argv` is the list of
+command-line arguments. File helpers are `read_file`, `write_file`,
+`append_file` and `file_exists`. `json_parse(text)` and `json_stringify(value)`
+handle JSON natively; JSON objects become dicts, arrays become lists and
+`null` becomes `None`. OS helpers include `os_cwd`, `os_chdir`, `os_getenv`,
+`os_system`, `os_list_dir`, `os_remove` and `os_sleep`.
 
 `stdlib/tensrflow.pyl` is a small numeric library written in Pyrel:
 
@@ -142,19 +147,14 @@ model = tf.train(X, y, 300, 0.05)
 
 It provides `zeros`, `shape`, `rand_matrix`, `add`, `sub`, `scale`, `matmul`,
 `transpose`, `dot`, `flatten`, `sigmoid`, `relu`, `mse`, `predict` and `train`.
-This is a compact learning example, not a replacement for TensorFlow.
+It is a learning example, not a replacement for TensorFlow. `stdlib/` also
+ships `strings.pyl`, `lists.pyl` and `stats.pyl`.
 
-Runtime values live in a fixed static bump region. There is no per-object heap
-allocation, no freeing of live objects and no garbage collector, so object
-references cannot dangle. Memory use grows monotonically up to the region size.
+Source modules are `.pyl` files found in the current directory, in `stdlib/`
+beside the compiler, and in directories listed in `PYREL_PATH`.
 
-Source modules are `.pyl` files found in:
-
-1. the current directory,
-2. `stdlib/` beside the compiler,
-3. directories in `PYREL_PATH`.
-
-The `stdlib/` directory ships `strings.pyl`, `lists.pyl` and `stats.pyl`.
+The native integer fast path is registered at startup. Everything else is a
+`.pyl` file on that search path.
 
 ## HTTP
 
@@ -164,24 +164,49 @@ print(r[0], len(r[1]))
 print(http_get("https://example.com"))
 ```
 
-Plain HTTP uses native sockets; HTTPS is delegated to the system `curl`.
+Plain HTTP uses native sockets. HTTPS goes through the system `curl`.
 
 ## Command line
 
 ```
-pyrel run file.pyl [--backend=interp|native]
+pyrel run file.pyl [--backend=interp|vm|native]
 pyrel build file.pyl [-o output]
 pyrel emit file.pyl [-o output.s]
+pyrel asm file.s [-o output.obj|output.exe]
 pyrel test file.pyl [more.pyl ...]
 pyrel repl
 pyrel check file.pyl
+pyrel ir file.pyl
 pyrel fmt file.pyl [-o output]
 ```
 
-`pyrel check` warns about unreachable statements, self-assignment, constant
-conditions and division by literal zero. `pyrel fmt` reprints a parsed program with
-consistent indentation.
+`run` defaults to the native backend. `check` warns about unreachable
+statements, self-assignment, constant conditions and division by a literal
+zero. Parse errors carry a line and column; runtime errors are reported by the
+runtime without source positions.
 
-Additional builtins: `regex_match`, `regex_find`, `csv_parse`, `csv_stringify`,
-`hash`, `crc32`, `hex`, `gcd`, `lcm`, `clamp`, `lerp`, `degrees`, `radians`,
-`hypot`, `sign`, and `http_server(port, handler)`.
+Other builtins worth knowing: `regex_match`, `regex_find`, `csv_parse`,
+`csv_stringify`, `hash`, `crc32`, `hex`, `gcd`, `lcm`, `clamp`, `lerp`,
+`degrees`, `radians`, `hypot`, `sign`, and `http_server(port, handler)`.
+
+## Where this is not Python
+
+These are the differences people hit most often:
+
+- No inheritance, and no tuple unpacking.
+- No ternary operator and no chained comparisons — write `a < b and b < c`.
+- No `not in`; use `not (x in xs)`.
+- No `bool()` builtin.
+- Compound assignment exists for `+=`, `-=`, `*=` and `/=`, but not `//=`,
+  `%=` or `**=`.
+- `range` exists, but you cannot subscript it directly.
+- Dicts are not iterable, and their order follows the hash table, not insertion.
+- User functions are not arity-checked, so passing the wrong number of arguments
+  is on you. Builtins do check.
+- Integers hold 60 bits of payload, not arbitrary precision.
+- Floats print as `%g` (six significant digits).
+- `hex` formats the unsigned 64-bit value, including for negative inputs.
+
+Runtime values live in one reserved region with lazy page commits and no
+collector. Nothing is freed while the program runs, so memory grows until the
+process exits. That is a good trade for a script and a bad one for a daemon.

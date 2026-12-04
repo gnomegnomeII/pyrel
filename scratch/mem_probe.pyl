@@ -1,0 +1,9 @@
+import time
+
+xs = []
+i = 0
+while i < 200000:
+    xs.append(i)
+    i = i + 1
+print("len " + str(len(xs)))
+os_sleep(500)

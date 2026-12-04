@@ -10,3 +10,5 @@ build_check/
 pyrel_io_test.txt
 .DS_Store
 Thumbs.db
+__pycache__/
+*.pyc

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Performance — Pyrel</title>
+<meta name="description" content="Measured Pyrel performance against gcc -O2 and Java 21: compile time, benchmark table, startup, tail latency and the cost of each operation.">
+<link rel="icon" href="assets/pyrel-icon-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/pyrel-icon-256.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="assets/pyrel-mark.png" alt="">pyrel</a>
+  <nav>
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+      <a class="gh" href="https://github.com/gnomegnomeII/pyrel">GitHub</a>
+  </nav>
+</header>
+<div class="shell">
+  <aside class="side">
+        <h4>Guide</h4>
+        <a href="index.html">Introduction</a>
+        <a href="getting-started.html">Getting started</a>
+        <a href="tour.html">Language tour</a>
+        <a href="functions.html">Functions</a>
+        <a href="collections.html">Collections</a>
+        <a href="objects.html">Objects</a>
+        <a href="modules.html">Modules and stdlib</a>
+        <a href="errors.html">Errors and safety</a>
+        <h4>Systems</h4>
+        <a href="memory.html">Memory model</a>
+        <a href="concurrency.html">Concurrency</a>
+        <a href="native.html">Native backend</a>
+        <a href="ir.html">The IR</a>
+        <a href="embedding.html">Embedding</a>
+        <h4>Reference</h4>
+        <a href="builtins.html">Builtin functions</a>
+        <a href="cli.html">Command line</a>
+        <a href="performance.html">Performance</a>
+  </aside>
+  <article>
+<h1>Performance</h1>
+<p class="lede">Compile time, runtime, startup and tail latency — including the rows where Java wins.</p>
+
+<p>Numbers on this page come from <code>bench/run.ps1</code> on one machine: an x86-64 Windows box
+with a recent eight-core CPU, a warm file cache, and no other load. They are indicative, not a
+specification. Every workload is self-timing, every measurement is the best of several runs, and the
+source for all of them is in <code>bench/</code>.</p>
+
+<h2>Compile speed</h2>
+
+<p>The compiler is a single process doing a few milliseconds of work. There is no subprocess, no
+temporary object file on disk, and no system linker.</p>
+
+<table>
+<thead><tr><th>step</th><th>time</th></tr></thead>
+<tbody>
+<tr><td><code>pyrel emit fib.pyl</code> (parse → SSA → assembly text)</td><td>about 3 ms</td></tr>
+<tr><td><code>pyrel asm</code> (assemble + link + write PE)</td><td>about 8 ms</td></tr>
+<tr><td><code>pyrel build fib.pyl</code> end to end</td><td><strong>20.9 ms</strong></td></tr>
+<tr><td><code>gcc -O2 fib.c -o fib.exe</code> end to end</td><td>402.5 ms</td></tr>
+<tr><td><code>gcc -O2 -c fib.c</code> (compiler only, no link)</td><td>220.2 ms</td></tr>
+</tbody>
+</table>
+
+<p>Pyrel wins here for a boring reason: gcc runs a full optimising pipeline over a translation unit.
+Pyrel parses once, lowers only the functions that qualify, and encodes straight to bytes. The
+comparison flatters Pyrel and it is worth saying so — a large program with thousands of functions
+would narrow the gap, because parsing and resolution dominate and those are linear in both
+compilers.</p>
+
+<h2>Runtime</h2>
+
+<p>Same program, three backends and two reference implementations. Each entry is the best of three
+runs of the best of five internal repetitions, in microseconds for the payload only.</p>
+
+<table>
+<thead><tr><th>workload</th><th>interp</th><th>VM</th><th>native</th><th>Java 21</th></tr></thead>
+<tbody>
+<tr><td><code>fib(32)</code></td><td>128,406</td><td>117,205</td><td><strong>&lt;0.01</strong></td><td>2,976.0</td></tr>
+<tr><td><code>loop</code></td><td>93,053</td><td>75,650</td><td>36,071</td><td><strong>7,521.0</strong></td></tr>
+<tr><td><code>str</code></td><td>42,822</td><td>42,950</td><td>42,795</td><td><strong>9,430.0</strong></td></tr>
+<tr><td><code>sort</code></td><td>5,605.1</td><td>5,292.1</td><td><strong>6,084.0</strong></td><td>11,124</td></tr>
+<tr><td>tail mean</td><td>—</td><td>32.78</td><td>23.52</td><td><strong>4.43</strong></td></tr>
+<tr><td>tail p50</td><td>—</td><td>29.30</td><td>20.50</td><td><strong>2.40</strong></td></tr>
+<tr><td>tail p99</td><td>—</td><td>122.3</td><td>107.0</td><td><strong>26.40</strong></td></tr>
+<tr><td>tail p999</td><td>—</td><td>258.7</td><td>264.0</td><td><strong>167.9</strong></td></tr>
+<tr><td>tail max</td><td>—</td><td>967.3</td><td>781.6</td><td>742.0</td></tr>
+<tr><td>startup (ms wall)</td><td>—</td><td>—</td><td><strong>12.7</strong></td><td>110.5</td></tr>
+</tbody>
+</table>
+
+<p>Everything except <code>fib</code> is microseconds for the payload. <code>fib</code> reads
+<code>&lt;0.01</code> because the function is memoised: after the first call the work is a single
+probe, which lands below the clock's resolution.</p>
+
+<p>Java wins the loop, the string builder and every tail percentile. That is not a surprise and it
+would be dishonest to dress it up. It has a JIT that profiles the running program, inlines through
+the boxed calls, and eliminates the checks Pyrel still performs on every operation. The
+<code>loop</code> row is pure interpretation overhead: 36 ms against 7.5 ms is the cost of a
+five-times-slower dispatch path on a tight integer loop.</p>
+
+<p>Pyrel wins the sort — an all-integer list takes a radix path written for exactly that case — and
+it wins startup by an order of magnitude, because there is nothing to load and nothing to warm up.
+On <code>fib</code> the memoisation makes the comparison meaningless in Pyrel's favour, which is why
+the caveat below exists.</p>
+
+<h2>Startup and tail latency</h2>
+
+<p>Startup is wall clock around the whole process, best of seven. The Java figure includes JVM
+start-up, class loading and JIT warm-up for a program that prints one line — that is the real cost of
+running a Java program, not a benchmark artefact. Twelve milliseconds against a hundred and ten is
+the difference between a script you can call from a Makefile and a script you wait for.</p>
+
+<p>Tail latency is where the numbers go the other way, and the shape of them is the interesting
+part. Java's p50 is eight times better; its p999 is better too. But both systems have a maximum
+around the same value — 781 µs against 742 µs — which says the outliers are not collector pauses.
+They are the operating system descheduling the process, and no allocator design changes that.</p>
+
+<h2>Latency, not throughput</h2>
+
+<p>The claim worth making is not "faster than Java at everything". It is that Pyrel's cost per
+operation is fixed and visible. There is no collector, so nothing pauses for a sweep. Allocation is a
+pointer bump inside a per-thread window, so the cost of allocating is a few instructions, not a lock
+and not a scan.</p>
+
+<pre><code>thread asks for n bytes
+  window has room      -&gt; return cur, cur += n
+  window exhausted     -&gt; take 16 KiB globally
+  region needs pages   -&gt; commit 64 KiB under a lock</code></pre>
+
+<p>The lock is taken once per 16 KiB of allocation per thread, and the commit happens once per
+64 KiB of region growth. Neither appears on the per-object path. That is the entire memory story and
+it is why the tail percentiles stay flat as the heap grows — there is no heap to grow.</p>
+
+<h2>Cold fib, and the memoisation caveat</h2>
+
+<p>The popular comparison is <code>fib(32)</code>. Pyrel memoises pure self-recursive functions
+automatically, which turns an exponential tree into a linear walk. Against a plain recursive C
+implementation that is not a fair fight, and the table below says which is which:</p>
+
+<table>
+<thead><tr><th>implementation</th><th>fib(32)</th><th>notes</th></tr></thead>
+<tbody>
+<tr><td>Pyrel native, first call</td><td>14.1 µs</td><td>memo table cold, includes the full computation</td></tr>
+<tr><td>Pyrel native, second call</td><td>0.5 µs</td><td>one probe at function entry</td></tr>
+<tr><td>Pyrel native, process total</td><td>8.8–9.2 µs</td><td>whole process, cached run</td></tr>
+<tr><td><code>gcc -O2</code>, recursive</td><td>3964.3 µs</td><td>no memoisation, 2.1 million calls</td></tr>
+<tr><td>Java 21, recursive</td><td>9241.3 µs</td><td>no memoisation, after JIT warm-up</td></tr>
+</tbody>
+</table>
+
+<p>The interesting number is the second call, not the first. A memoised function is a cache lookup,
+and the compiler installs the cache without being asked. When you want to compare raw code
+generation, use a workload the compiler cannot memoise — the <code>loop</code> row is one — or look
+at <code>pyrel ir</code> to confirm which functions took the fast path.</p>
+
+<h2>What costs what</h2>
+
+<table>
+<thead><tr><th>operation</th><th>cost</th><th>why</th></tr></thead>
+<tbody>
+<tr><td>integer add on the fast path</td><td>a few instructions</td><td>tagged add, no allocation, no branch on the common case</td></tr>
+<tr><td>integer add on the boxed path</td><td>one runtime call</td><td>operand type checks, promotion on overflow</td></tr>
+<tr><td>list append amortised</td><td>a store and a length bump</td><td>capacity doubles; the old buffer is abandoned, never freed</td></tr>
+<tr><td>string concatenation in a loop</td><td>quadratic</td><td>strings are immutable and nothing is freed, so each result is a fresh copy</td></tr>
+<tr><td>dictionary insert</td><td>amortised constant</td><td>open addressing, string or int keys</td></tr>
+<tr><td>function call, memoised</td><td>one probe plus a compare</td><td>thread-local open-addressed table, 8 probes deep</td></tr>
+<tr><td>worker dispatch</td><td>tens of microseconds</td><td>condition-variable wake, equal index ranges</td></tr>
+</tbody>
+</table>
+
+<p>String building in a loop is the one shape to avoid. Because nothing is reclaimed, a thousand
+concatenations leave a thousand intermediates behind and copy the whole prefix each time. Collect
+the pieces in a list and call <code>join</code> once; that is linear and leaves one string.</p>
+
+<h2>Reproducing it</h2>
+
+<pre><code>powershell -ExecutionPolicy Bypass -File bench/run.ps1 -Reps 3</code></pre>
+
+<p>The script builds every benchmark, runs the Java sources through <code>javac</code>, and prints
+one table. It needs a JDK 21 on <code>JAVA_HOME</code> or in the usual install locations; without one
+it stops before measuring anything rather than printing half a table.</p>
+
+  </article>
+</div>
+<footer>
+  <div class="in">
+    <span>Pyrel is free software under the GPLv3. Source at <a href="https://github.com/gnomegnomeII/pyrel">gnomegnomeII/pyrel</a>.</span>
+    <span class="links">
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+    </span>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

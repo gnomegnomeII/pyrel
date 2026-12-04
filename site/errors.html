@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Errors and safety — Pyrel</title>
+<meta name="description" content="Pyrel errors and safety: bounds checks, division, arity, recursion limits, overflow promotion and memory validation.">
+<link rel="icon" href="assets/pyrel-icon-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/pyrel-icon-256.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="assets/pyrel-mark.png" alt="">pyrel</a>
+  <nav>
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+      <a class="gh" href="https://github.com/gnomegnomeII/pyrel">GitHub</a>
+  </nav>
+</header>
+<div class="shell">
+  <aside class="side">
+        <h4>Guide</h4>
+        <a href="index.html">Introduction</a>
+        <a href="getting-started.html">Getting started</a>
+        <a href="tour.html">Language tour</a>
+        <a href="functions.html">Functions</a>
+        <a href="collections.html">Collections</a>
+        <a href="objects.html">Objects</a>
+        <a href="modules.html">Modules and stdlib</a>
+        <a href="errors.html">Errors and safety</a>
+        <h4>Systems</h4>
+        <a href="memory.html">Memory model</a>
+        <a href="concurrency.html">Concurrency</a>
+        <a href="native.html">Native backend</a>
+        <a href="ir.html">The IR</a>
+        <a href="embedding.html">Embedding</a>
+        <h4>Reference</h4>
+        <a href="builtins.html">Builtin functions</a>
+        <a href="cli.html">Command line</a>
+        <a href="performance.html">Performance</a>
+  </aside>
+  <article>
+<h1>Errors and safety</h1>
+<p class="lede">One line to stderr and a non-zero exit. Here is exactly what gets checked, what gets caught before the program starts, and what overflow actually does.</p>
+
+<p>There are no exceptions. An operation that cannot be completed prints one line to
+standard error and exits with a non-zero status. That sounds harsh until you have debugged
+a program that swallowed a failure three frames up; the error you get here names the file,
+the line and what was actually wrong.</p>
+
+<h2>The shape of a message</h2>
+
+<pre><code>pyrel: list index out of range</code></pre>
+
+<p>Runtime errors are a single line on standard error and a non-zero exit. They do not
+usually carry a line number — the failure is raised inside the runtime, which does not know
+where in your source the bad index came from. Parse errors are the exception: they print
+<code>file.pyl:12:4: message</code> and point at the token.</p>
+
+<h2>What is checked, always</h2>
+
+<table>
+<thead><tr><th>check</th><th>trigger</th></tr></thead>
+<tbody>
+<tr><td>list bounds</td><td>read or write past the end</td></tr>
+<tr><td>string bounds</td><td>index past the end</td></tr>
+<tr><td>buffer bounds</td><td>index past the allocation</td></tr>
+<tr><td>dictionary key</td><td>read of a key that was never inserted</td></tr>
+<tr><td>division</td><td>divide or modulo by zero, integer or float</td></tr>
+<tr><td>shift count</td><td>negative or above 63</td></tr>
+<tr><td>allocation size</td><td>negative or above 256 MB for one buffer</td></tr>
+<tr><td>call arity</td><td>builtins only; a wrong count is reported with the builtin's name</td></tr>
+<tr><td>recursion depth</td><td>more than 2000 nested calls</td></tr>
+<tr><td>expression depth</td><td>more than 1000 levels of nesting</td></tr>
+</tbody>
+</table>
+
+<p>These are unconditional. There is no flag to disable bounds checking, because a mode
+that turns it off is a mode that ships the bug.</p>
+
+<h2>Integer overflow</h2>
+
+<p>Integers are 61-bit signed. Addition, subtraction and multiplication are checked; an
+overflow does not wrap and does not trap — the value promotes to a float, which is exact
+up to 2^53 and approximate after that.</p>
+
+<pre><code>a = 4611686018427387904
+print(a * 2)
+print(a * 2 + 1)</code></pre>
+
+<pre><code>9.22337e+18
+9.22337e+18</code></pre>
+
+<p>The second line is the honest consequence: past 2^53, consecutive integers stop being
+representable, so <code>+1</code> disappears. If you need exact arithmetic above that
+range, you need a different type, and Pyrel does not have one.</p>
+
+<h2>Compile-time checks</h2>
+
+<p>The resolver runs before execution and refuses programs that cannot be correct:</p>
+
+<ul>
+<li><code>break</code> or <code>continue</code> outside a loop;</li>
+<li><code>return</code> outside a function;</li>
+<li>assignment to a name that is read before any assignment on some path;</li>
+<li>duplicate parameters;</li>
+<li>assignment to a <code>for</code> loop variable inside the body.</li>
+</ul>
+
+<p><code>pyrel check file.pyl</code> adds softer analysis: unreachable statements,
+self-assignment, constant conditions, division by a literal zero.</p>
+
+<h2>Memory safety</h2>
+
+<p>Every object the runtime hands out is validated before use. The check is three tests,
+in this order:</p>
+
+<pre><code>value is a tagged pointer, not an integer
+the address lies inside the arena reservation
+the object header magic still matches</code></pre>
+
+<p>A corrupt value fails one of those and produces <code>pyrel: pointer outside the object
+region</code> or <code>pyrel: object header is corrupt</code>. It cannot dereference
+garbage. This is what lets the runtime skip a collector: nothing is freed, so nothing can
+be freed twice, and everything reachable stays valid until the process exits.</p>
+
+<h2>What is not caught</h2>
+
+<div class="note warn">
+<p style="margin:0">A bug in the compiler or runtime itself. A malformed program that
+exposes one will crash or misbehave — the guarantees cover the language, not the
+implementation. If you find one, the reproduction belongs in the issue tracker with the
+<code>.pyl</code> file attached.</p>
+</div>
+
+  </article>
+</div>
+<footer>
+  <div class="in">
+    <span>Pyrel is free software under the GPLv3. Source at <a href="https://github.com/gnomegnomeII/pyrel">gnomegnomeII/pyrel</a>.</span>
+    <span class="links">
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+    </span>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

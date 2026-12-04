@@ -1,0 +1,12 @@
+import time
+
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+t0 = time.nanos()
+r = fib(32)
+d = time.nanos() - t0
+print("result " + str(r))
+print("us " + str(d / 1000))

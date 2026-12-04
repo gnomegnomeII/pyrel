@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command line — Pyrel</title>
+<meta name="description" content="The Pyrel command line: run, build, emit, asm, test, repl, check, ir and fmt, with their flags and defaults.">
+<link rel="icon" href="assets/pyrel-icon-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/pyrel-icon-256.png">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="index.html"><img src="assets/pyrel-mark.png" alt="">pyrel</a>
+  <nav>
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+      <a class="gh" href="https://github.com/gnomegnomeII/pyrel">GitHub</a>
+  </nav>
+</header>
+<div class="shell">
+  <aside class="side">
+        <h4>Guide</h4>
+        <a href="index.html">Introduction</a>
+        <a href="getting-started.html">Getting started</a>
+        <a href="tour.html">Language tour</a>
+        <a href="functions.html">Functions</a>
+        <a href="collections.html">Collections</a>
+        <a href="objects.html">Objects</a>
+        <a href="modules.html">Modules and stdlib</a>
+        <a href="errors.html">Errors and safety</a>
+        <h4>Systems</h4>
+        <a href="memory.html">Memory model</a>
+        <a href="concurrency.html">Concurrency</a>
+        <a href="native.html">Native backend</a>
+        <a href="ir.html">The IR</a>
+        <a href="embedding.html">Embedding</a>
+        <h4>Reference</h4>
+        <a href="builtins.html">Builtin functions</a>
+        <a href="cli.html">Command line</a>
+        <a href="performance.html">Performance</a>
+  </aside>
+  <article>
+<h1>Command line</h1>
+<p class="lede">Nine verbs, four environment variables, and what each one actually does.</p>
+
+<p>The compiler is one executable with nine verbs. Every verb takes a file first and flags after,
+and <code>--help</code> prints the same list this page documents.</p>
+
+<pre><code>pyrel run &lt;file.pyl&gt; [--backend=interp|vm|native]
+pyrel build &lt;file.pyl&gt; [-o &lt;output&gt;]
+pyrel emit &lt;file.pyl&gt; [-o &lt;output.s&gt;]
+pyrel asm &lt;file.s&gt; [-o &lt;output.obj|output.exe&gt;]
+pyrel test &lt;file.pyl&gt; [more.pyl ...]
+pyrel repl
+pyrel check &lt;file.pyl&gt;
+pyrel ir &lt;file.pyl&gt;
+pyrel fmt &lt;file.pyl&gt; [-o &lt;output&gt;]</code></pre>
+
+<h2>run</h2>
+<p>Compiles and executes. The default backend is native: the compiler writes
+<code>pyrel_run_&lt;pid&gt;.exe</code> beside the source, runs it, and deletes it, so the exit status you
+see is the program's own. <code>--backend=vm</code> and <code>--backend=interp</code> skip the
+executable entirely and run in-process.</p>
+
+<pre><code>pyrel run hello.pyl
+pyrel run hello.pyl --backend=interp</code></pre>
+
+<p>Use the interpreter when you are debugging the compiler, the VM when you want no codegen and no
+child process, and native for everything else.</p>
+
+<h2>build</h2>
+<p>Writes a standalone executable and leaves it there. The output name defaults to the input file
+with its extension replaced — <code>hello.pyl</code> becomes <code>hello.exe</code> on Windows and
+<code>hello.out</code> on macOS and Linux.</p>
+
+<pre><code>pyrel build hello.pyl
+pyrel build hello.pyl -o bin/hello</code></pre>
+
+<h2>emit</h2>
+<p>Writes the Intel-syntax assembly the native backend produced, without assembling it. This is the
+file <code>pyrel asm</code> accepts, and reading it is the fastest way to see what a function lowered
+to.</p>
+
+<pre><code>pyrel emit fib.pyl -o fib.s</code></pre>
+
+<h2>asm</h2>
+<p>Assembles a <code>.s</code> file on its own — no compiler, no gcc. With <code>-o out.obj</code>
+you get a COFF object; with <code>-o out.exe</code> the assembler links it against
+<code>libpyrelcore.a</code> and writes a runnable PE32+. A single <code>-</code> as the input reads
+assembly from standard input.</p>
+
+<pre><code>pyrel asm fib.s -o fib.obj
+pyrel asm fib.s -o fib.exe</code></pre>
+
+<h2>test</h2>
+<p>Runs each file and reports pass or fail. A file passes when it exits zero; the usual body is a
+run of <code>assert</code> calls. More than one path may be given, and a shell glob works.</p>
+
+<pre><code>pyrel test tests/arity.pyl tests/closures.pyl</code></pre>
+
+<h2>repl</h2>
+<p>A line-at-a-time session on the interpreter. State persists between lines. A line that ends
+inside an open block continues on the next line; an empty line closes the block and runs it.</p>
+
+<pre><code>$ pyrel repl
+&gt;&gt; 1 + 1
+2
+&gt;&gt; def sq(x):
+..     return x * x
+..
+&gt;&gt; sq(7)
+49</code></pre>
+
+<h2>check</h2>
+<p>Lexes, parses and resolves without executing, then adds the softer warnings: unreachable
+statements, self-assignment, constant conditions, division by a literal zero. Exit status is
+non-zero when anything was reported.</p>
+
+<pre><code>pyrel check suspicious.pyl</code></pre>
+
+<h2>ir</h2>
+<p>Prints the SSA representation for every function that qualified for the fast path, then a list of
+the functions that did not. If a function is missing from that dump, it is on the generic boxed
+path — see <a href="ir.html">The IR</a> for the eligibility rules.</p>
+
+<pre><code>pyrel ir fib.pyl</code></pre>
+
+<h2>fmt</h2>
+<p>Rewrites a file in the canonical style: four-space indentation, single spaces around operators,
+no trailing whitespace, one blank line between top-level definitions. Without <code>-o</code> it
+replaces the input in place.</p>
+
+<pre><code>pyrel fmt messy.pyl
+pyrel fmt messy.pyl -o clean.pyl</code></pre>
+
+<h2>Environment</h2>
+<table>
+<thead><tr><th>variable</th><th>effect</th></tr></thead>
+<tbody>
+<tr><td><code>PYREL_HOME</code></td><td>Installation root; <code>stdlib/</code> is read from here.</td></tr>
+<tr><td><code>PYREL_PATH</code></td><td>Extra module directories. Separated by <code>;</code> on Windows and <code>:</code> elsewhere.</td></tr>
+<tr><td><code>PYREL_OPS</code></td><td>Set to any non-empty value to print interpreter opcode counts at exit.</td></tr>
+</tbody>
+</table>
+
+  </article>
+</div>
+<footer>
+  <div class="in">
+    <span>Pyrel is free software under the GPLv3. Source at <a href="https://github.com/gnomegnomeII/pyrel">gnomegnomeII/pyrel</a>.</span>
+    <span class="links">
+      <a href="index.html">Docs</a>
+      <a href="builtins.html">Reference</a>
+      <a href="performance.html">Performance</a>
+    </span>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>
