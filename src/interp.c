@@ -432,6 +432,27 @@ static Value eval(Expr *e, int fbase, Ctx *cx) {
           case OP_MOD:
             if (!y) rt_fatal("modulo by zero");
             return V_FROM_INT(x % y);
+          case OP_FLOORDIV: {
+            if (!y) rt_fatal("division by zero");
+            if (x == INT64_MIN && y == -1) break;
+            int64_t q = x / y;
+            if ((x % y) && ((x < 0) != (y < 0))) q--;
+            if (pyrel_int_fits(q)) return V_FROM_INT(q);
+            break;
+          }
+          case OP_POW: {
+            if (y < 0 || y > 62) break;
+            int64_t result = 1;
+            int ok = 1;
+            for (int64_t i = 0; i < y; i++) {
+              if (pyrel_mul_ovf(result, x, &result) || !pyrel_int_fits(result)) {
+                ok = 0;
+                break;
+              }
+            }
+            if (ok) return V_FROM_INT(result);
+            break;
+          }
           case OP_BITAND: return V_FROM_INT(x & y);
           case OP_BITOR: return V_FROM_INT(x | y);
           case OP_BITXOR: return V_FROM_INT(x ^ y);

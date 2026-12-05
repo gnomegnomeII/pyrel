@@ -117,6 +117,12 @@ accepted. The ternary form rewrites to `select(c, a, b)`, which evaluates both
 values eagerly, so branch side effects are a migration caveat. See
 `tests/python_compat.pyl`.
 
+Ruby-shaped aliases are accepted as well: `nil`, `puts`, `elsif`, `unless`,
+`until`, `require "module"`, `&&`, `||`, `!`, `end` as a no-op terminator, and a
+list `each` method. They map onto the same AST nodes, so all three backends
+handle them. See `tests/ruby_syntax.pyl`. The interpreter also now has integer
+fast paths for `//` and `**`, including floor semantics for negative operands.
+
 Strings are UTF-8, not ASCII byte arrays. `utf8_len`, `utf8_at` and
 `utf8_slice` count code points; `utf8_valid` checks a sequence;
 `utf8_byte_len` counts raw bytes; `ord` and `chr` convert single code points;

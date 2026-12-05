@@ -31,8 +31,9 @@ syn keyword pyrelConditional if elif else
 syn keyword pyrelRepeat for while in
 syn keyword pyrelOperator and or not
 syn keyword pyrelBoolean True False true false
-syn keyword pyrelConstant None null
+syn keyword pyrelConstant None null nil
 syn keyword pyrelStatement new public private final static
+syn keyword pyrelStatement unless until require end
 syn keyword pyrelInclude from import
 syn keyword pyrelSelf self
 

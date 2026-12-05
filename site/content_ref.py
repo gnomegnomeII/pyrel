@@ -29,6 +29,9 @@ def group(anchor, title, note, entries):
 
 
 core = [
+    fn("puts", "puts(value, ...)",
+       "Ruby-shaped alias for <code>print</code>. Same output, same newline behaviour.",
+       'puts("hello", 1)\n<span class="out">hello 1</span>'),
     fn("bool", "bool(value)",
        "Returns the truth value of any Pyrel value. Empty strings, lists, dicts, zero and "
        "<code>None</code> are false.",

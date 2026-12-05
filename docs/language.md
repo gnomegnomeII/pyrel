@@ -113,6 +113,18 @@ edits:
 `select` is an ordinary builtin, so both branches are evaluated before it
 chooses. If a branch has side effects, rewrite the expression by hand.
 
+## Coming from Ruby
+
+Ruby-shaped aliases are sugar over existing nodes: `nil` is `None`, `puts` is
+`print`, `elsif` is `elif`, `&&` and `||` are `and` and `or`, and `!` is `not`.
+`unless cond:` becomes `if not cond:`; `until cond:` becomes `while not cond:`.
+`require "name"` imports that module, and `end` is accepted as a no-op line so
+Ruby-style terminators do not break an indented file. Lists have an `each`
+method that calls a one-argument function for every item.
+
+Indentation still delimits blocks. The aliases do not add Ruby's block syntax,
+`attr_accessor`, symbols or exception handling.
+
 ## Structs and enums
 
 ```python

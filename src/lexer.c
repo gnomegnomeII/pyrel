@@ -24,7 +24,10 @@ static const Keyword keywords[] = {
   {"struct", TK_STRUCT}, {"enum", TK_ENUM},
   {"null", TK_NONE}, {"true", TK_TRUE}, {"false", TK_FALSE},
   {"new", TK_NEW}, {"public", TK_PUBLIC}, {"private", TK_PRIVATE},
-  {"final", TK_FINAL}, {"static", TK_STATIC}
+  {"final", TK_FINAL}, {"static", TK_STATIC},
+  {"nil", TK_NONE}, {"elsif", TK_ELIF},
+  {"unless", TK_UNLESS}, {"until", TK_UNTIL},
+  {"require", TK_REQUIRE}, {"end", TK_END}
 };
 
 const char *token_name(TokenKind kind) {
@@ -281,6 +284,12 @@ int lex(Lexer *lx, const char *src) {
     }
 
     char n = peek_at(lx, 1);
+    if (c == '&' && n == '&') {
+      push_text(lx, TK_AND, "&&", 2); advance(lx); advance(lx); continue;
+    }
+    if (c == '|' && n == '|') {
+      push_text(lx, TK_OR, "||", 2); advance(lx); advance(lx); continue;
+    }
     if (c == '=' && n == '=') {
       push_text(lx, TK_EQEQ, "==", 2); advance(lx); advance(lx); continue;
     }
@@ -356,6 +365,7 @@ int lex(Lexer *lx, const char *src) {
       case ':': kind = TK_COLON; break;
       case ';': kind = TK_SEMICOLON; break;
       case '.': kind = TK_DOT; break;
+      case '!': kind = TK_NOT; break;
       case '&': kind = TK_AMP; break;
       case '|': kind = TK_PIPE; break;
       case '^': kind = TK_CARET; break;

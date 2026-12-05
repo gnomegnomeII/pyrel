@@ -2358,6 +2358,18 @@ static FfiFuncObj *ffi_func_arg(Value v, const char *fn) {
   return (FfiFuncObj *)o;
 }
 
+static Value bi_list_each(int argc, Value *args) {
+  if (argc != 2) rt_fatal("each() takes a function");
+  if (!V_IS_OBJ(args[0]) || ((Obj *)(uintptr_t)args[0])->type != OBJ_LIST)
+    rt_fatal("each() expects a list");
+  ListObj *l = (ListObj *)(uintptr_t)args[0];
+  for (size_t i = 0; i < l->len; i++) {
+    Value arg = l->items[i];
+    rt_call(args[1], &arg, 1);
+  }
+  return PYREL_NONE;
+}
+
 static Value bi_ffi_open(int argc, Value *args) {
   if (argc != 1) rt_fatal("ffi_open() takes exactly one path");
   StringObj *s = utf8_arg(args[0], "ffi_open");
@@ -2499,6 +2511,7 @@ Value rt_import(Value name) {
 
 void rt_install_builtins(void) {
   rt_global_set("print", rt_builtin("print", bi_print));
+  rt_global_set("puts", rt_builtin("puts", bi_print));
   rt_global_set("input", rt_builtin("input", bi_input));
   rt_global_set("len", rt_builtin("len", bi_len));
   rt_global_set("utf8_valid", rt_builtin("utf8_valid", bi_utf8_valid));
@@ -2723,6 +2736,7 @@ Value rt_getattr(Value obj, const char *name) {
     return *v;
   }
   if (o->type == OBJ_LIST) {
+    if (!strcmp(name, "each")) return rt_method(obj, rt_builtin("each", bi_list_each));
     if (!strcmp(name, "append")) {
       ListObj *l = (ListObj *)o;
       if (!l->append_m) l->append_m = rt_method(obj, rt_builtin("append", bi_append));

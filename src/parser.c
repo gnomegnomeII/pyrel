@@ -511,6 +511,52 @@ static Stmt *parse_def(Parser *p) {
   return s;
 }
 
+static Stmt *parse_unless(Parser *p) {
+  Token *kw = expect(p, TK_UNLESS);
+  Expr *cond = parse_expr(p, 0);
+  Expr *neg = expr_new(p->arena, EX_UN, kw->line, kw->col);
+  neg->as.un.op = UN_NOT;
+  neg->as.un.value = cond;
+  Block *body = parse_block(p);
+  Stmt *s = stmt_new(p->arena, S_IF, kw->line, kw->col);
+  s->as.cond.cond = neg;
+  s->as.cond.body = body;
+  s->as.cond.elifs = arena_alloc(p->arena, sizeof(Elif));
+  s->as.cond.nelifs = 0;
+  s->as.cond.otherwise = NULL;
+  return s;
+}
+
+static Stmt *parse_until(Parser *p) {
+  Token *kw = expect(p, TK_UNTIL);
+  Expr *cond = parse_expr(p, 0);
+  Expr *neg = expr_new(p->arena, EX_UN, kw->line, kw->col);
+  neg->as.un.op = UN_NOT;
+  neg->as.un.value = cond;
+  Block *body = parse_block(p);
+  Stmt *s = stmt_new(p->arena, S_WHILE, kw->line, kw->col);
+  s->as.loop.cond = neg;
+  s->as.loop.body = body;
+  return s;
+}
+
+static Stmt *parse_require(Parser *p) {
+  Token *kw = expect(p, TK_REQUIRE);
+  Token *name = expect(p, TK_STRING);
+  Stmt *s = stmt_new(p->arena, S_IMPORT, kw->line, kw->col);
+  s->as.import.module = xstrdup(name->text);
+  char **names = arena_alloc(p->arena, sizeof(char *));
+  char **aliases = arena_alloc(p->arena, sizeof(char *));
+  names[0] = xstrdup(name->text);
+  aliases[0] = xstrdup(name->text);
+  s->as.import.names = names;
+  s->as.import.aliases = aliases;
+  s->as.import.nnames = 1;
+  s->as.import.star = 0;
+  s->as.import.bind_module = 1;
+  return s;
+}
+
 static Stmt *parse_class(Parser *p) {
   Token *kw = expect(p, TK_CLASS);
   Token *name = expect(p, TK_IDENT);
@@ -998,6 +1044,13 @@ static Stmt *parse_stmt(Parser *p) {
     case TK_STRUCT: return parse_struct(p);
     case TK_ENUM: return parse_enum(p);
     case TK_IF: return parse_if(p);
+    case TK_UNLESS: return parse_unless(p);
+    case TK_UNTIL: return parse_until(p);
+    case TK_REQUIRE: return parse_require(p);
+    case TK_END: {
+      Token *t = advance(p);
+      return stmt_new(p->arena, S_PASS, t->line, t->col);
+    }
     case TK_WHILE: return parse_while(p);
     case TK_FOR:
       if (p->toks[p->pos + 1].kind == TK_LPAREN) return parse_cfor(p);

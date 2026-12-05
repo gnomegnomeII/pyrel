@@ -59,6 +59,8 @@ than returning a sentinel.</div>
 <h2 id="core">Core</h2>
 <p>Output, conversion, iteration and the list-level helpers.</p>
 <div data-group="core">
+<div class="fn" data-fn="puts"><div class="sig">puts<span class="args">(value, ...)</span></div><p>Ruby-shaped alias for <code>print</code>. Same output, same newline behaviour.</p><div class="ex">puts("hello", 1)
+<span class="out">hello 1</span></div></div>
 <div class="fn" data-fn="bool"><div class="sig">bool<span class="args">(value)</span></div><p>Returns the truth value of any Pyrel value. Empty strings, lists, dicts, zero and <code>None</code> are false.</p><div class="ex">print(bool(0), bool([1]))
 <span class="out">False True</span></div></div>
 <div class="fn" data-fn="select"><div class="sig">select<span class="args">(condition, when_true, when_false)</span></div><p>Used by the <code>a if c else b</code> rewrite. Both value arguments are evaluated before the condition is chosen.</p><div class="ex">print(select(True, 1, 2))

@@ -721,6 +721,15 @@ Tuple unpacking, chained comparisons, <code>not in</code>, <code>bool()</code> a
 rewrites to <code>select(c, a, b)</code>, which evaluates both branches eagerly — if the
 branches have side effects, rewrite them by hand.</p>
 
+<h2>Coming from Ruby</h2>
+
+<p>Ruby-shaped aliases map onto the same nodes: <code>nil</code>, <code>puts</code>,
+<code>elsif</code>, <code>&amp;&amp;</code>, <code>||</code> and <code>!</code> are the familiar
+Pyrel values and operators under other names. <code>unless</code> and <code>until</code>
+rewrite to negated <code>if</code> and <code>while</code>; <code>require "name"</code> imports
+a module; <code>end</code> is a no-op line. Lists also have <code>each</code>, which calls a
+one-argument function per item.</p>
+
 <h2>Structs</h2>
 
 <p>A <code>struct</code> lists its fields once. The parser turns it into an ordinary class with
