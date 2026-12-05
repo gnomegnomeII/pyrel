@@ -124,6 +124,30 @@ one of the declared names, and stores it in `tag` with the payload in `value`.
 `has(tag)` checks the tag. Both are syntax over the existing class model, so
 they behave the same on the interpreter, VM and native backends.
 
+## Java-shaped sugar
+
+```python
+class Person:
+    def __init__(this, name):
+        this.name = name
+
+public final class Box:
+    def __init__(this, value):
+        this.value = value
+
+p = new Person("Ada")
+print(p.name)
+print(null)
+print(true, false)
+```
+
+`null`, `true` and `false` are aliases for `None`, `True` and `False`. `this`
+is rewritten to `self` by the lexer, so it works as a parameter name and inside
+method bodies. `new` before a call is ignored, so `new Box(7)` is the same as
+`Box(7)`. `public`, `private`, `final` and `static` may precede a class, struct,
+enum or function declaration and carry no runtime meaning. There is no access
+control, static storage or type checking behind them.
+
 ## Collections
 
 ```python

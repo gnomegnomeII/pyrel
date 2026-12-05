@@ -21,7 +21,10 @@ static const Keyword keywords[] = {
   {"and", TK_AND}, {"or", TK_OR}, {"not", TK_NOT}, {"True", TK_TRUE},
   {"False", TK_FALSE}, {"None", TK_NONE}, {"import", TK_IMPORT},
   {"from", TK_FROM}, {"as", TK_AS}, {"lambda", TK_LAMBDA}, {"pass", TK_PASS},
-  {"struct", TK_STRUCT}, {"enum", TK_ENUM}
+  {"struct", TK_STRUCT}, {"enum", TK_ENUM},
+  {"null", TK_NONE}, {"true", TK_TRUE}, {"false", TK_FALSE},
+  {"new", TK_NEW}, {"public", TK_PUBLIC}, {"private", TK_PRIVATE},
+  {"final", TK_FINAL}, {"static", TK_STATIC}
 };
 
 const char *token_name(TokenKind kind) {
@@ -184,6 +187,11 @@ static void read_ident(Lexer *l) {
       kind = keywords[i].kind;
       break;
     }
+  }
+  if (kind == TK_IDENT && !strcmp(word, "this")) {
+    push_text(l, TK_IDENT, "self", 4);
+    free(word);
+    return;
   }
   push_text(l, kind, word, n);
   free(word);

@@ -87,6 +87,12 @@ constructor `Name(tag, value)`, a checked `tag` and a `has(tag)` method. Lists
 are the dynamic arrays and dicts are the hash maps; both already work on all
 three backends. `tests/composites.pyl` exercises all four.
 
+Java-shaped sugar is available too: `null`, `true` and `false` are aliases for
+the existing values, `this` is an alias for `self` in methods, `new Class(...)`
+is a constructor call, and `public`, `private`, `final` and `static` are accepted
+before `class`, `struct`, `enum` and `def` with no runtime effect. They are
+syntax conveniences, not a type system; `tests/java_sugar.pyl` covers them.
+
 Strings are UTF-8, not ASCII byte arrays. `utf8_len`, `utf8_at` and
 `utf8_slice` count code points; `utf8_valid` checks a sequence;
 `utf8_byte_len` counts raw bytes; `ord` and `chr` convert single code points;

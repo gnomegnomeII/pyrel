@@ -67,6 +67,21 @@ print(p.sum())</code></pre>
 no operator overloading, and no property machinery: a method is a function that takes
 <code>self</code> and an attribute is a slot in a hash map.</p>
 
+<h2>Java-shaped sugar</h2>
+
+<p><code>null</code>, <code>true</code> and <code>false</code> are aliases for the existing
+values. <code>this</code> is rewritten to <code>self</code> by the lexer. <code>new</code> before
+a call is ignored, and <code>public</code>, <code>private</code>, <code>final</code> and
+<code>static</code> are accepted before declarations without runtime effect. They are syntax
+conveniences, not a type system.</p>
+
+<pre><code>public final class Box:
+    def __init__(this, value):
+        this.value = value
+
+b = new Box(7)
+print(b.value)</code></pre>
+
 <h2>Structs</h2>
 
 <p>A <code>struct</code> lists its fields once. The parser turns it into an ordinary class with

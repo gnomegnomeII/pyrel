@@ -264,6 +264,10 @@ static Expr *parse_prefix(Parser *p) {
       e->as.lambda.nslots = nparams;
       break;
     }
+    case TK_NEW:
+      advance(p);
+      e = parse_prefix(p);
+      break;
     case TK_LPAREN:
       advance(p);
       e = parse_expr(p, 0);
@@ -765,6 +769,12 @@ static Stmt *parse_simple(Parser *p) {
 
 static Stmt *parse_stmt(Parser *p) {
   switch (peek(p)) {
+    case TK_PUBLIC:
+    case TK_PRIVATE:
+    case TK_FINAL:
+    case TK_STATIC:
+      advance(p);
+      return parse_stmt(p);
     case TK_DEF: return parse_def(p);
     case TK_CLASS: return parse_class(p);
     case TK_STRUCT: return parse_struct(p);

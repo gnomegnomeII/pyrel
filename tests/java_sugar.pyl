@@ -1,0 +1,17 @@
+class Person:
+    def __init__(this, name):
+        this.name = name
+    def greet(this):
+        return this.name
+
+public final class Box:
+    def __init__(this, value):
+        this.value = value
+
+p = new Person("Ada")
+assert(p.greet() == "Ada")
+b = new Box(7)
+assert(b.value == 7)
+assert(null == None)
+assert(true == True)
+assert(false == False)
