@@ -375,6 +375,8 @@ static Value interp_call(Value fn, Value *args, int n) {
   if (V_IS_OBJ(fn) && ((Obj *)(uintptr_t)fn)->type == OBJ_FUNC) {
     FuncObj *f = (FuncObj *)(uintptr_t)fn;
     if (f->ast) {
+      if (n != f->arity)
+        rt_fatal("%s() expects %d arguments, got %d", f->name, f->arity, n);
       FrameArena *fa = arena_self();
       Flow fl;
       fl.kind = 0;
@@ -480,7 +482,11 @@ static Value eval(Expr *e, int fbase, Ctx *cx) {
       Value r;
       if (V_IS_OBJ(callee) && ((Obj *)(uintptr_t)callee)->type == OBJ_FUNC) {
         FuncObj *f = (FuncObj *)(uintptr_t)callee;
-        if (f->ast) r = call_ast_function((Stmt *)f->ast, args, argc, cx);
+        if (f->ast) {
+          if (argc != f->arity)
+            rt_fatal("%s() expects %d arguments, got %d", f->name, f->arity, argc);
+          r = call_ast_function((Stmt *)f->ast, args, argc, cx);
+        }
         else r = rt_call(callee, args, argc);
       } else {
         r = rt_call(callee, args, argc);

@@ -701,6 +701,8 @@ static Value vm_exec(VMState *s) {
         Value fn = st[fb];
         if (V_IS_OBJ(fn) && ((Obj *)(uintptr_t)fn)->type == OBJ_VMFUNC) {
           VMFuncObj *vf = (VMFuncObj *)(uintptr_t)fn;
+          if (argc != vf->arity)
+            rt_fatal("%s() expects %d arguments, got %d", vf->name, vf->arity, argc);
           if (s->nframes >= VM_FRAME_LIMIT)
             rt_fatal("recursion limit exceeded (%d nested calls)", VM_FRAME_LIMIT);
           rt_enter_call();

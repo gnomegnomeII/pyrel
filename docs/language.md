@@ -298,8 +298,8 @@ These are the differences people hit most often:
   `%=` or `**=`.
 - `range` exists, but you cannot subscript it directly.
 - Dicts are not iterable, and their order follows the hash table, not insertion.
-- User functions are not arity-checked, so passing the wrong number of arguments
-  is on you. Builtins do check.
+- User functions are arity-checked on every backend. Passing the wrong number
+  of arguments is a named error showing the function, expected count and given count.
 - Integers hold 60 bits of payload, not arbitrary precision.
 - Floats print as `%g` (six significant digits).
 - `hex` formats the unsigned 64-bit value, including for negative inputs.

@@ -2626,23 +2626,23 @@ void rt_memo_put(int64_t fn, int nargs, int64_t *args, int64_t value) {
 Value rt_call(Value fn, Value *args, int n) {
   if (V_IS_OBJ(fn)) {
     Obj *o = rt_check_obj(fn, "call");
-    if (o->type == OBJ_VMFUNC && g_vm_call) return g_vm_call(fn, args, n);
+    if (o->type == OBJ_VMFUNC && g_vm_call) {
+      VMFuncObj *vf = (VMFuncObj *)o;
+      if (n != vf->arity)
+        rt_fatal("%s() expects %d arguments, got %d", vf->name, vf->arity, n);
+      return g_vm_call(fn, args, n);
+    }
     if (o->type == OBJ_BUILTIN) return ((BuiltinObj *)o)->fn(n, args);
     if (o->type == OBJ_FUNC) {
       FuncObj *f = (FuncObj *)o;
+      if (n != f->arity)
+        rt_fatal("%s() expects %d arguments, got %d", f->name, f->arity, n);
       if (f->native) {
-        Value *passed = args;
-        if (n < f->arity) {
-          passed = xcalloc((size_t)f->arity, sizeof(Value));
-          for (int i = 0; i < n; i++) passed[i] = args[i];
-          for (int i = n; i < f->arity; i++) passed[i] = PYREL_NONE;
-        }
         rt_enter_call();
         rt_trace_push(f->name, rt_source_path(), 0);
-        Value r = ((Value (*)(Value *))f->native)(passed);
+        Value r = ((Value (*)(Value *))f->native)(args);
         rt_trace_pop();
         rt_leave_call();
-        if (passed != args) free(passed);
         return r;
       }
       if (f->ast && g_interp_call) return g_interp_call(fn, args, n);

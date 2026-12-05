@@ -984,7 +984,7 @@ print(unwrap_err(e))</code></pre>
 <tr><td>division</td><td>divide or modulo by zero, integer or float</td></tr>
 <tr><td>shift count</td><td>negative or above 63</td></tr>
 <tr><td>allocation size</td><td>negative or above 256 MB for one buffer</td></tr>
-<tr><td>call arity</td><td>builtins only; a wrong count is reported with the builtin's name</td></tr>
+<tr><td>call arity</td><td>builtins and user functions; a wrong count names the function, expected count and given count</td></tr>
 <tr><td>recursion depth</td><td>more than 2000 nested calls</td></tr>
 <tr><td>expression depth</td><td>more than 1000 levels of nesting</td></tr>
 </tbody>

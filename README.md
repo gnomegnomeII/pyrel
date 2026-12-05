@@ -138,7 +138,7 @@ lot of code. There is single inheritance by naming a base class — no multiple
 inheritance — and no tuple unpacking, no ternary operator,
 no chained comparisons, no `not in`, no `bool()`, and no `//=`, `%=` or `**=`.
 Ranges are not subscriptable. Dicts are not iterable and come back in hash
-order. User functions are not arity-checked. Lambdas do not close over
+order. User functions are arity-checked on all three backends. Lambdas do not close over
 enclosing function locals; free names resolve to globals. Integers hold 60
 bits of payload, floats print with `%g` (six significant digits), and `hex`
 formats the unsigned 64-bit value. See `docs/language.md` for the full list.
