@@ -1,0 +1,60 @@
+*pyrel.txt*  Vim support for the Pyrel language.
+
+==============================================================================
+PYREL.VIM                                                          *pyrel-vim*
+
+Pyrel files use the .pyl extension. This package gives them file detection,
+syntax highlighting, Python-style indentation, project commands and quickfix
+diagnostics.
+
+------------------------------------------------------------------------------
+INSTALL                                                        *pyrel-install*
+
+With Vim 8 packages, put this directory at: >
+
+    ~/.vim/pack/pyrel/start/pyrel
+
+Or add the repository to your plugin manager with runtime path editors/vim.
+Then generate the help tags: >
+
+    :helptags ~/.vim/pack/pyrel/start/pyrel/doc
+
+------------------------------------------------------------------------------
+COMMANDS                                                      *pyrel-commands*
+
+:PyrelCheck                 run `pyrel check` on the current file and load
+                            diagnostics into the quickfix list.
+:PyrelRun                   run the file with the native backend.
+:PyrelRunInterp             run the file with the reference interpreter.
+:PyrelBuild                 build an executable next to the source.
+:PyrelBuild!                ask for the output path before building.
+:PyrelIR                    print the SSA IR of eligible functions.
+:PyrelFmt                   print a formatted copy of the source.
+
+------------------------------------------------------------------------------
+MAPPINGS                                                      *pyrel-mappings*
+
+<leader>pc                  :PyrelCheck
+<leader>pr                  :PyrelRun
+<leader>pR                  :PyrelRunInterp
+<leader>pb                  :PyrelBuild
+<leader>pi                  :PyrelIR
+<leader>pf                  :PyrelFmt
+
+------------------------------------------------------------------------------
+OPTIONS                                                        *pyrel-options*
+
+g:pyrel_executable          Path to the compiler. Defaults to "pyrel".
+b:pyrel_backend             Backend for :PyrelRun. Defaults to "native".
+b:pyrel_output              Output path for :PyrelBuild. Defaults to the
+                            source basename with .exe or .out appended.
+
+------------------------------------------------------------------------------
+DIAGNOSTICS                                                  *pyrel-diagnostics*
+
+The error format understands `file:line:column: message`, which is what the
+compiler prints for parse and semantic errors. Use :copen to see the list and
+:cnext / :cprevious to move through it.
+
+==============================================================================
+vim:tw=78:ts=8:noet:ft=help:norl:
