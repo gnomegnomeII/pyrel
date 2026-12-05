@@ -104,6 +104,13 @@ rewrite to negated <code>if</code> and <code>while</code>; <code>require "name"<
 a module; <code>end</code> is a no-op line. Lists also have <code>each</code>, which calls a
 one-argument function per item.</p>
 
+<p>Blocks may omit the colon, with <code>end</code> accepted as a no-op line.
+Symbols, <code>%w[...]</code> arrays, <code>..</code> and <code>...</code>
+ranges, hash labels and bare <code>puts "text"</code> are sugar over existing
+nodes. <code>||=</code> assigns only when the current value is falsy. Ruby's
+attached block syntax, interpolation, <code>attr_accessor</code> and exception
+handling are still outside this layer.</p>
+
 <h2>Structs</h2>
 
 <p>A <code>struct</code> lists its fields once. The parser turns it into an ordinary class with

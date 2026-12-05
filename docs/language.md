@@ -122,8 +122,15 @@ Ruby-shaped aliases are sugar over existing nodes: `nil` is `None`, `puts` is
 Ruby-style terminators do not break an indented file. Lists have an `each`
 method that calls a one-argument function for every item.
 
-Indentation still delimits blocks. The aliases do not add Ruby's block syntax,
-`attr_accessor`, symbols or exception handling.
+A block may omit the colon: `if x`, `def f(x)` and `class A` followed by an
+indented body and `end` all parse. Symbols (`:name`) become strings, `%w[a b]`
+becomes a list of strings, `1..4` and `1...4` become half-open ranges, hash
+labels (`{a: 1}`) become string keys, and `puts "text"` works without
+parentheses. `||=` assigns only when the current value is falsy.
+
+Indentation still delimits blocks. Ruby's literal block syntax (`do |x| ... end`
+attached to a call), string interpolation, `attr_accessor`, begin/rescue and
+gems are not part of this layer.
 
 ## Structs and enums
 

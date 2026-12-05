@@ -120,7 +120,9 @@ values eagerly, so branch side effects are a migration caveat. See
 Ruby-shaped aliases are accepted as well: `nil`, `puts`, `elsif`, `unless`,
 `until`, `require "module"`, `&&`, `||`, `!`, `end` as a no-op terminator, and a
 list `each` method. They map onto the same AST nodes, so all three backends
-handle them. See `tests/ruby_syntax.pyl`. The interpreter also now has integer
+handle them. Colonless blocks (`if x`, `def f(x)`, `class A`), symbols, `%w[...]` arrays,
+`1..4` and `1...4` ranges, Ruby hash labels, bare `puts "text"` and `||=` are
+also accepted. See `tests/ruby_full.pyl`. The interpreter also now has integer
 fast paths for `//` and `**`, including floor semantics for negative operands.
 
 Strings are UTF-8, not ASCII byte arrays. `utf8_len`, `utf8_at` and

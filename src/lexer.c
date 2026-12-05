@@ -27,7 +27,8 @@ static const Keyword keywords[] = {
   {"final", TK_FINAL}, {"static", TK_STATIC},
   {"nil", TK_NONE}, {"elsif", TK_ELIF},
   {"unless", TK_UNLESS}, {"until", TK_UNTIL},
-  {"require", TK_REQUIRE}, {"end", TK_END}
+  {"require", TK_REQUIRE}, {"end", TK_END},
+  {"then", TK_COLON}, {"do", TK_COLON}
 };
 
 const char *token_name(TokenKind kind) {
@@ -141,7 +142,8 @@ static void read_number(Lexer *l) {
     advance(l);
   }
   while (l->pos < l->srclen && is_digit(l->src[l->pos])) advance(l);
-  if (!is_float && l->pos < l->srclen && l->src[l->pos] == '.') {
+  if (!is_float && l->pos < l->srclen && l->src[l->pos] == '.' &&
+      !(l->pos + 1 < l->srclen && l->src[l->pos + 1] == '.')) {
     is_float = 1;
     advance(l);
     while (l->pos < l->srclen && is_digit(l->src[l->pos])) advance(l);
@@ -270,6 +272,12 @@ int lex(Lexer *lx, const char *src) {
       read_string(lx);
       continue;
     }
+    if (c == '.' && peek_at(lx, 1) == '.' && peek_at(lx, 2) == '.') {
+      push_text(lx, TK_DOTDOTDOT, "...", 3); advance(lx); advance(lx); advance(lx); continue;
+    }
+    if (c == '.' && peek_at(lx, 1) == '.') {
+      push_text(lx, TK_DOTDOT, "..", 2); advance(lx); advance(lx); continue;
+    }
     if (c >= '0' && c <= '9') {
       read_number(lx);
       continue;
@@ -284,6 +292,41 @@ int lex(Lexer *lx, const char *src) {
     }
 
     char n = peek_at(lx, 1);
+    if (c == '|' && n == '|' && peek_at(lx, 2) == '=') {
+      push_text(lx, TK_ORASSIGN, "||=", 3); advance(lx); advance(lx); advance(lx); continue;
+    }
+    TokenKind prev = lx->len ? lx->items[lx->len - 1].kind : TK_EOF;
+    int after_value = prev == TK_IDENT || prev == TK_NUMBER || prev == TK_FLOAT ||
+                      prev == TK_STRING || prev == TK_RBRACK || prev == TK_RPAREN ||
+                      prev == TK_RBRACE;
+    if (c == ':' && !after_value &&
+        ((n >= 'a' && n <= 'z') || (n >= 'A' && n <= 'Z') || n == '_')) {
+      advance(lx);
+      read_ident(lx);
+      if (lx->len) lx->items[lx->len - 1].kind = TK_STRING;
+      continue;
+    }
+    if (c == '%' && n == 'w' && peek_at(lx, 2) == '[') {
+      advance(lx); advance(lx); advance(lx);
+      push(lx, TK_LBRACK);
+      for (;;) {
+        while (lx->pos < lx->srclen && (lx->src[lx->pos] == ' ' || lx->src[lx->pos] == '\t')) advance(lx);
+        if (lx->pos >= lx->srclen || lx->src[lx->pos] == ']') break;
+        Str word;
+        str_init(&word);
+        while (lx->pos < lx->srclen && lx->src[lx->pos] != ' ' && lx->src[lx->pos] != '\t' && lx->src[lx->pos] != ']') {
+          str_putc(&word, lx->src[lx->pos]);
+          advance(lx);
+        }
+        push_text(lx, TK_STRING, word.data, word.len);
+        free(word.data);
+        while (lx->pos < lx->srclen && (lx->src[lx->pos] == ' ' || lx->src[lx->pos] == '\t')) advance(lx);
+        if (lx->pos < lx->srclen && lx->src[lx->pos] != ']') push(lx, TK_COMMA);
+      }
+      if (lx->pos < lx->srclen) advance(lx);
+      push(lx, TK_RBRACK);
+      continue;
+    }
     if (c == '&' && n == '&') {
       push_text(lx, TK_AND, "&&", 2); advance(lx); advance(lx); continue;
     }

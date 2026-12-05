@@ -53,6 +53,8 @@ static int precedence(TokenKind k) {
   switch (k) {
     case TK_OR: return 1;
     case TK_AND: return 2;
+    case TK_DOTDOT:
+    case TK_DOTDOTDOT: return 2;
     case TK_EQEQ:
     case TK_NE:
     case TK_LT:
@@ -267,7 +269,12 @@ static Expr *parse_prefix(Parser *p) {
       if (!at(p, TK_RBRACE)) {
         for (;;) {
           Expr *key = parse_expr(p, 0);
-          expect(p, TK_COLON);
+          if (key->kind == EX_VAR && at(p, TK_COLON)) {
+            key->kind = EX_STR;
+            advance(p);
+          } else {
+            expect(p, TK_COLON);
+          }
           Expr *value = parse_expr(p, 0);
           if (n == cap) {
             Expr **bk = xmalloc(sizeof(Expr *) * cap * 2);
@@ -418,6 +425,26 @@ static Expr *parse_expr(Parser *p, int min_prec) {
     if (pr <= min_prec) break;
     Token *op = advance(p);
     Expr *right = parse_expr(p, pr);
+    if (op->kind == TK_DOTDOT || op->kind == TK_DOTDOTDOT) {
+      Expr *end = right;
+      if (op->kind == TK_DOTDOT) {
+        Expr *one = expr_new(p->arena, EX_INT, op->line, op->col);
+        one->as.i = 1;
+        end = expr_new(p->arena, EX_BIN, op->line, op->col);
+        end->as.bin.op = OP_ADD;
+        end->as.bin.left = clone_expr(p, right);
+        end->as.bin.right = one;
+      }
+      Expr **args = arena_alloc(p->arena, sizeof(Expr *) * 2);
+      args[0] = clone_expr(p, left);
+      args[1] = end;
+      Expr *call = expr_new(p->arena, EX_CALL, op->line, op->col);
+      call->as.call.callee = synthetic_var(p, "range", op->line, op->col);
+      call->as.call.args = args;
+      call->as.call.argc = 2;
+      left = call;
+      continue;
+    }
     Expr *node = expr_new(p->arena, EX_BIN, op->line, op->col);
     node->as.bin.op = bin_op(op->kind);
     node->as.bin.left = left;
@@ -447,7 +474,8 @@ static Stmt *parse_stmt(Parser *p);
 static Stmt *parse_simple(Parser *p);
 
 static Block *parse_block(Parser *p) {
-  expect(p, TK_COLON);
+  if (at(p, TK_COLON)) advance(p);
+  else if (!at(p, TK_NEWLINE)) fail(p, cur(p), "expected ':' or end of line");
   expect(p, TK_NEWLINE);
   expect(p, TK_INDENT);
   Block *b = block_new(p->arena);
@@ -934,6 +962,22 @@ static Stmt *parse_simple(Parser *p) {
 
   Expr *e = parse_expr(p, 0);
 
+  if (e->kind == EX_VAR &&
+      (!strcmp(e->as.s, "puts") || !strcmp(e->as.s, "print") || !strcmp(e->as.s, "p")) &&
+      !at(p, TK_LPAREN) &&
+      (peek(p) == TK_STRING || peek(p) == TK_NUMBER || peek(p) == TK_FLOAT ||
+       peek(p) == TK_IDENT || peek(p) == TK_TRUE || peek(p) == TK_FALSE ||
+       peek(p) == TK_NONE)) {
+    Expr *arg = parse_expr(p, 0);
+    Expr **args = arena_alloc(p->arena, sizeof(Expr *));
+    args[0] = arg;
+    Expr *call = expr_new(p->arena, EX_CALL, start->line, start->col);
+    call->as.call.callee = e;
+    call->as.call.args = args;
+    call->as.call.argc = 1;
+    e = call;
+  }
+
   if (peek(p) == TK_COLON && e->kind == EX_VAR) {
     advance(p);
     skip_annotation(p, TK_ASSIGN, TK_NEWLINE);
@@ -960,6 +1004,7 @@ static Stmt *parse_simple(Parser *p) {
     case TK_FLOOREQ: cop = OP_FLOORDIV; break;
     case TK_MODEQ: cop = OP_MOD; break;
     case TK_POWEREQ: cop = OP_POW; break;
+    case TK_ORASSIGN: cop = OP_OR; break;
     case TK_PLUSPLUS: cop = OP_ADD; increment = 1; break;
     case TK_MINUSMINUS: cop = OP_SUB; increment = 1; break;
     default: compound = 0; break;

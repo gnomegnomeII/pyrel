@@ -1,0 +1,19 @@
+x = 5
+if x > 3
+    assert(true)
+end
+
+words = %w[a b c]
+assert(words[0] == "a")
+assert(words[2] == "c")
+sym = :ok
+assert(sym == "ok")
+h = {a: 1, b: 2}
+assert(h["a"] + h["b"] == 3)
+r = 1..4
+assert(len(r) == 4)
+r2 = 1...4
+assert(len(r2) == 3)
+y = nil
+y ||= 9
+assert(y == 9)
