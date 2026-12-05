@@ -37,6 +37,19 @@ pyrel test tests/*.pyl                    # check every file on all backends
 result. The interpreter is the correctness oracle; the native path is the one
 that gets to be fast.
 
+`pyrelm` is the package manager for migration work. It fetches PyPI artifacts,
+unpacks them under `./pyrel_packages`, and records them in a manifest:
+
+```sh
+pyrelm install six --no-deps
+pyrelm list
+pyrelm path six
+```
+
+PyPI ships Python source, so this downloads code for porting; it does not make
+Pyrel import Python wheels. See `docs/pyrelm.md` for the commands and safety
+limits.
+
 There is also `pyrel repl`, `pyrel check` (static warnings) and `pyrel fmt`
 (consistent indentation). `pyrel check` catches unreachable code,
 self-assignment, constant conditions and division by a literal zero. Parse

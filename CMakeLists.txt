@@ -94,6 +94,8 @@ target_compile_definitions(pyrel PRIVATE
 install(TARGETS pyrel pyrelcore RUNTIME DESTINATION bin ARCHIVE DESTINATION lib)
 install(FILES embed/pyrel.h DESTINATION include)
 install(DIRECTORY stdlib DESTINATION share/pyrel)
+install(FILES tools/pyrelm.py DESTINATION bin)
+install(PROGRAMS tools/pyrelm tools/pyrelm.cmd DESTINATION bin)
 
 enable_testing()
 add_test(NAME language COMMAND ${CMAKE_COMMAND} -E echo "run pyrel test")

@@ -501,6 +501,22 @@ pyrel check &lt;file.pyl&gt;
 pyrel ir &lt;file.pyl&gt;
 pyrel fmt &lt;file.pyl&gt; [-o &lt;output&gt;]</code></pre>
 
+<h2>pyrelm</h2>
+
+<p>Package manager for PyPI distributions. It downloads an artifact, unpacks it into a project
+directory and records it in a manifest. PyPI packages are Python source, so this is a migration
+tool: it fetches code for porting, it does not make Pyrel execute Python wheels.</p>
+
+<pre><code>pyrelm install &lt;name[==version]&gt; [--target dir] [--no-deps] [--source]
+pyrelm download &lt;name[==version]&gt; [-d dir] [--source]
+pyrelm list [--target dir]
+pyrelm path &lt;name&gt; [--target dir]
+pyrelm uninstall &lt;name&gt; [--target dir]</code></pre>
+
+<p>The default target is <code>./pyrel_packages</code> and the cache is under
+<code>~/.cache/pyrelm</code>. Both are overridable with <code>PYRELM_TARGET</code> and
+<code>PYRELM_CACHE</code>. Archives are path-checked on extraction and capped at 64 MiB.</p>
+
 <h2>run</h2>
 <p>Compiles and executes. The default backend is native: the compiler writes
 <code>pyrel_run_&lt;pid&gt;.exe</code> beside the source, runs it, and deletes it, so the exit status you
