@@ -18,6 +18,7 @@ typedef struct {
   int error_line;
   int error_col;
   jmp_buf error_jmp;
+  const char *src;
 } Parser;
 
 int parse(Parser *p, const char *src, Arena *arena, Program **out);

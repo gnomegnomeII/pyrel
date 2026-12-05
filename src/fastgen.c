@@ -432,7 +432,10 @@ static int fast_imm_bin(Cg *cg, int op, int64_t k) {
       if (k) emit(cg, "xor rax, %lld", (long long)k);
       return 1;
     case OP_DIV:
-      if (k == 1) {
+      if (k == 0) {
+        emit(cg, "sub rsp, 48");
+        emit(cg, "call rt_divzero");
+      } else if (k == 1) {
       } else if (k == -1) {
         emit(cg, "neg rax");
       } else {
@@ -442,7 +445,10 @@ static int fast_imm_bin(Cg *cg, int op, int64_t k) {
       }
       return 1;
     case OP_MOD:
-      if (k == 1 || k == -1) {
+      if (k == 0) {
+        emit(cg, "sub rsp, 48");
+        emit(cg, "call rt_divzero");
+      } else if (k == 1 || k == -1) {
         emit(cg, "xor eax, eax");
       } else {
         emit(cg, "mov r10, %lld", (long long)k);
@@ -478,15 +484,29 @@ static void fast_reg_bin(Cg *cg, int op) {
     case OP_ADD: emit(cg, "add rax, r10"); return;
     case OP_SUB: emit(cg, "sub rax, r10"); return;
     case OP_MUL: emit(cg, "imul rax, r10"); return;
-    case OP_DIV:
+    case OP_DIV: {
+      int ok = new_label(cg);
+      emit(cg, "test r10, r10");
+      emit(cg, "jnz .L%d", ok);
+      emit(cg, "sub rsp, 48");
+      emit(cg, "call rt_divzero");
+      emit(cg, ".L%d:", ok);
       emit(cg, "cqo");
       emit(cg, "idiv r10");
       return;
-    case OP_MOD:
+    }
+    case OP_MOD: {
+      int ok = new_label(cg);
+      emit(cg, "test r10, r10");
+      emit(cg, "jnz .L%d", ok);
+      emit(cg, "sub rsp, 48");
+      emit(cg, "call rt_divzero");
+      emit(cg, ".L%d:", ok);
       emit(cg, "cqo");
       emit(cg, "idiv r10");
       emit(cg, "mov rax, rdx");
       return;
+    }
     case OP_BITOR: emit(cg, "or rax, r10"); return;
     case OP_BITXOR: emit(cg, "xor rax, r10"); return;
     case OP_BITAND: emit(cg, "and rax, r10"); return;

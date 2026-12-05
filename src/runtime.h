@@ -35,7 +35,8 @@ typedef enum {
   OBJ_VMFUNC,
   OBJ_BUFFER,
   OBJ_FFI_LIB,
-  OBJ_FFI_FUNC
+  OBJ_FFI_FUNC,
+  OBJ_RESULT
 } ObjType;
 
 typedef struct Obj {
@@ -50,6 +51,12 @@ typedef struct Obj {
 /* Proves a value is a live object header before anything reads through it.
    A wild or stale pointer fails here instead of faulting somewhere else. */
 Obj *rt_check_obj(Value v, const char *ctx);
+
+typedef struct {
+  Obj h;
+  int is_err;
+  Value value;
+} ResultObj;
 
 typedef struct {
   Obj h;
@@ -238,6 +245,12 @@ int rt_memo_hit(int64_t fn, int nargs, int64_t *args, int64_t *out);
 void rt_memo_put(int64_t fn, int nargs, int64_t *args, int64_t value);
 void rt_enter_call(void);
 void rt_leave_call(void);
+void rt_set_source_path(const char *path);
+const char *rt_source_path(void);
+void rt_set_location(const char *file, int line, int col);
+void rt_trace_push(const char *name, const char *file, int line);
+void rt_trace_pop(void);
+void rt_divzero(void);
 Value rt_iter(Value v);
 Value rt_iter_next(Value it);
 

@@ -40,8 +40,13 @@ that gets to be fast.
 There is also `pyrel repl`, `pyrel check` (static warnings) and `pyrel fmt`
 (consistent indentation). `pyrel check` catches unreachable code,
 self-assignment, constant conditions and division by a literal zero. Parse
-errors carry a line and column — runtime errors do not, because the runtime
-does not keep source positions.
+errors print the file, line, column and a caret under the offending token.
+Runtime errors print the file and position plus a stack of active Pyrel
+function frames; the interpreter and VM track exact statement positions, and
+native executables report the source file directly without going through the
+C runtime's stdio streams. There are no exceptions: `ok`, `err`, `is_ok`,
+`is_err`, `unwrap` and `unwrap_err` give you failures as ordinary values you
+can branch on.
 
 ## What the language looks like
 

@@ -47,6 +47,7 @@ set(PYREL_CORE_SOURCES
   src/parallel.c
   src/clockns.c
   src/ffi.c
+  src/errwrite.c
   src/vm.c
   src/embed.c
   src/driver.c

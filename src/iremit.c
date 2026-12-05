@@ -39,6 +39,7 @@ typedef struct {
   int saved_mask;
   uint8_t *isc;
   int64_t *cval;
+  int zero_check;
 } Em;
 
 static int spill_off(IrAlloc *a, IrVal v) {
@@ -243,6 +244,19 @@ static void emit_bin(Em *em, IrInst *in) {
 
   int op = in->op;
   if (op == IR_DIV || op == IR_MOD) {
+    int zc = em->zero_check++;
+    if (bimm && cval[bv] == 0) {
+      ins(em->s, "sub rsp, 48");
+      ins(em->s, "call rt_divzero");
+      return;
+    }
+    if (!bimm) {
+      ins(em->s, "cmp %s, 0", bo);
+      ins(em->s, "jne .Lir%d_z%d", em->f->fn_id, zc);
+      ins(em->s, "sub rsp, 48");
+      ins(em->s, "call rt_divzero");
+      ins(em->s, ".Lir%d_z%d:", em->f->fn_id, zc);
+    }
     load_val(em, "rax", av);
     ins(em->s, "cqo");
     if (bimm) {
@@ -444,6 +458,7 @@ char *ir_emit_asm(IrFunc *f, IrAlloc *a, int nslots_hint) {
   em.a = a;
   em.s = &s;
   em.saved_mask = (int)a->saved_mask;
+  em.zero_check = 0;
   const_table(f, &em.isc, &em.cval);
   int nsaved = 0;
   for (int i = 4; i < 9; i++)

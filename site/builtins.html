@@ -219,6 +219,19 @@ print(bytes(b))</div></div>
 <div class="fn" data-fn="http_post"><div class="sig">http_post<span class="args">(url, body, headers?)</span></div><p>Posts <code>body</code> and returns the response body. The optional third argument is a dictionary of extra request headers.</p></div>
 <div class="fn" data-fn="http_request"><div class="sig">http_request<span class="args">(method, url, body?, headers?)</span></div><p>The general form behind the other two. Returns the body only — the status line is not exposed, so a 404 arrives looking like a successful page.</p></div>
 <div class="fn" data-fn="http_server"><div class="sig">http_server<span class="args">(port, handler)</span></div><p>Binds a TCP port and serves until the process exits. The handler receives one dictionary with <code>method</code>, <code>path</code>, <code>body</code> and <code>query</code>, and returns the response body. One request at a time, on the calling thread.</p></div>
+</div><h2 id="results">Results</h2>
+<p>Failures as ordinary values. No exceptions and no unwinding.</p>
+<div data-group="results">
+<div class="fn" data-fn="ok"><div class="sig">ok<span class="args">(value?)</span></div><p>Builds a successful Result. Omitting the value stores <code>None</code>.</p><div class="ex">r = ok(42)
+print(is_ok(r))
+<span class="out">True</span></div></div>
+<div class="fn" data-fn="err"><div class="sig">err<span class="args">(value?)</span></div><p>Builds a failed Result. The value is usually a string message.</p><div class="ex">r = err("boom")
+print(is_err(r))
+<span class="out">True</span></div></div>
+<div class="fn" data-fn="is_ok"><div class="sig">is_ok<span class="args">(result)</span></div><p>Returns whether the Result is successful.</p></div>
+<div class="fn" data-fn="is_err"><div class="sig">is_err<span class="args">(result)</span></div><p>Returns whether the Result is a failure.</p></div>
+<div class="fn" data-fn="unwrap"><div class="sig">unwrap<span class="args">(result)</span></div><p>Returns the successful value. On a failure it reports the stored message with a stack trace instead of continuing.</p></div>
+<div class="fn" data-fn="unwrap_err"><div class="sig">unwrap_err<span class="args">(result)</span></div><p>Returns the failure value. On a successful Result it reports a named error.</p></div>
 </div><h2 id="ffi">C foreign function interface</h2>
 <p>A narrow escape hatch to shared libraries. Argument counts and Pyrel-side types are checked before the call; a C prototype that does not match the arguments you pass is still a C prototype problem.</p>
 <div data-group="ffi">

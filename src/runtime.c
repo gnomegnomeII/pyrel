@@ -1,6 +1,7 @@
 #include "runtime.h"
 #include "regions.h"
 #include "clockns.h"
+#include "errwrite.h"
 #include "ffi.h"
 
 #include <ctype.h>
@@ -28,6 +29,21 @@ static Map g_builtin_modules;
 static int g_call_depth;
 static int g_call_limit = 2000;
 
+#define PYREL_TRACE_MAX 96
+
+typedef struct {
+  char name[80];
+  char file[260];
+  int line;
+} PyrelFrame;
+
+static PyrelFrame g_trace[PYREL_TRACE_MAX];
+static int g_trace_n;
+static char g_source_path[260];
+static char g_err_file[260];
+static int g_err_line;
+static int g_err_col;
+
 typedef struct {
   Value *frame;
   int count;
@@ -49,13 +65,64 @@ void rt_pop_root(void) {}
 void rt_mark_tree(Obj *o);
 static int value_equal(Value a, Value b, int depth);
 
+void rt_set_source_path(const char *path) {
+  if (!path || !*path) {
+    g_source_path[0] = 0;
+    return;
+  }
+  snprintf(g_source_path, sizeof(g_source_path), "%s", path);
+}
+
+const char *rt_source_path(void) {
+  return g_source_path[0] ? g_source_path : "<source>";
+}
+
+void rt_set_location(const char *file, int line, int col) {
+  snprintf(g_err_file, sizeof(g_err_file), "%s", file ? file : rt_source_path());
+  g_err_line = line;
+  g_err_col = col;
+}
+
+void rt_trace_push(const char *name, const char *file, int line) {
+  if (g_trace_n >= PYREL_TRACE_MAX) return;
+  PyrelFrame *f = &g_trace[g_trace_n++];
+  snprintf(f->name, sizeof(f->name), "%s", name ? name : "?");
+  snprintf(f->file, sizeof(f->file), "%s", file ? file : rt_source_path());
+  f->line = line;
+}
+
+void rt_trace_pop(void) {
+  if (g_trace_n > 0) g_trace_n--;
+}
+
+void rt_divzero(void) {
+  char buf[600];
+  int n = snprintf(buf, sizeof(buf), "pyrel: division by zero at %s:0:0\n", rt_source_path());
+  if (n > 0) pyrel_write_stderr(buf, (size_t)n);
+  exit(1);
+}
+
 void rt_fatal(const char *fmt, ...) {
+  char buf[1024];
   va_list ap;
-  fputs("pyrel: ", stderr);
   va_start(ap, fmt);
-  vfprintf(stderr, fmt, ap);
+  int n = vsnprintf(buf, sizeof(buf), fmt, ap);
   va_end(ap);
-  fputc('\n', stderr);
+  if (n < 0) n = 0;
+  if (n >= (int)sizeof(buf)) n = (int)sizeof(buf) - 1;
+  pyrel_write_stderr("pyrel: ", 7);
+  pyrel_write_stderr(buf, (size_t)n);
+  pyrel_write_stderr("\n", 1);
+  if (g_err_file[0] || g_err_line > 0) {
+    n = snprintf(buf, sizeof(buf), "  at %s:%d:%d\n",
+                 g_err_file[0] ? g_err_file : rt_source_path(), g_err_line, g_err_col);
+    if (n > 0) pyrel_write_stderr(buf, (size_t)n);
+  }
+  for (int i = g_trace_n - 1; i >= 0; i--) {
+    n = snprintf(buf, sizeof(buf), "  in %s at %s:%d\n",
+                 g_trace[i].name, g_trace[i].file, g_trace[i].line);
+    if (n > 0) pyrel_write_stderr(buf, (size_t)n);
+  }
   exit(1);
 }
 
@@ -845,6 +912,15 @@ void rt_write_value(Str *s, Value v, int repr) {  if (v == PYREL_NONE) {
         break;
       case OBJ_BUFFER:
         str_printf(s, "<buffer %zu>", ((BufferObj *)o)->len);
+        break;
+      case OBJ_FFI_LIB:
+        str_puts(s, "<ffi library>");
+        break;
+      case OBJ_FFI_FUNC:
+        str_puts(s, "<ffi function>");
+        break;
+      case OBJ_RESULT:
+        str_printf(s, "<Result %s>", ((ResultObj *)o)->is_err ? "err" : "ok");
         break;
       case OBJ_DICT: {
         DictObj *d = (DictObj *)o;
@@ -2199,6 +2275,7 @@ static Value bi_ffi_open(int argc, Value *args) {
 }
 
 static Value bi_ffi_libc(int argc, Value *args) {
+  (void)args;
   if (argc) rt_fatal("ffi_libc() takes no arguments");
   char err[256];
   void *h = pyrel_ffi_libc(err, sizeof(err));
@@ -2261,6 +2338,57 @@ static Value bi_ffi_call64(int argc, Value *args) {
   return ffi_do_call(argc, args, "ffi_call64", 0);
 }
 
+static Value make_result(int is_err, Value value) {
+  ResultObj *o = (ResultObj *)alloc_obj(sizeof(*o), OBJ_RESULT);
+  o->is_err = is_err;
+  o->value = value;
+  return (Value)(uintptr_t)o;
+}
+
+static ResultObj *result_arg(Value v, const char *fn) {
+  if (!V_IS_OBJ(v)) rt_fatal("%s() expects a Result", fn);
+  Obj *o = rt_check_obj(v, fn);
+  if (!o || o->type != OBJ_RESULT) rt_fatal("%s() expects a Result", fn);
+  return (ResultObj *)o;
+}
+
+static Value bi_ok(int argc, Value *args) {
+  if (argc > 1) rt_fatal("ok() takes at most one argument");
+  return make_result(0, argc ? args[0] : PYREL_NONE);
+}
+
+static Value bi_err(int argc, Value *args) {
+  if (argc > 1) rt_fatal("err() takes at most one argument");
+  return make_result(1, argc ? args[0] : PYREL_NONE);
+}
+
+static Value bi_is_ok(int argc, Value *args) {
+  if (argc != 1) rt_fatal("is_ok() takes exactly one argument");
+  return result_arg(args[0], "is_ok")->is_err ? PYREL_FALSE : PYREL_TRUE;
+}
+
+static Value bi_is_err(int argc, Value *args) {
+  if (argc != 1) rt_fatal("is_err() takes exactly one argument");
+  return result_arg(args[0], "is_err")->is_err ? PYREL_TRUE : PYREL_FALSE;
+}
+
+static Value bi_unwrap(int argc, Value *args) {
+  if (argc != 1) rt_fatal("unwrap() takes exactly one argument");
+  ResultObj *r = result_arg(args[0], "unwrap");
+  if (r->is_err) {
+    char *s = rt_to_cstr(r->value);
+    rt_fatal("unwrap() called on an error: %s", s);
+  }
+  return r->value;
+}
+
+static Value bi_unwrap_err(int argc, Value *args) {
+  if (argc != 1) rt_fatal("unwrap_err() takes exactly one argument");
+  ResultObj *r = result_arg(args[0], "unwrap_err");
+  if (!r->is_err) rt_fatal("unwrap_err() called on an ok value");
+  return r->value;
+}
+
 Value rt_import(Value name) {
   return bi_import(1, &name);
 }
@@ -2280,6 +2408,12 @@ void rt_install_builtins(void) {
   rt_global_set("ffi_sym", rt_builtin("ffi_sym", bi_ffi_sym));
   rt_global_set("ffi_call", rt_builtin("ffi_call", bi_ffi_call));
   rt_global_set("ffi_call64", rt_builtin("ffi_call64", bi_ffi_call64));
+  rt_global_set("ok", rt_builtin("ok", bi_ok));
+  rt_global_set("err", rt_builtin("err", bi_err));
+  rt_global_set("is_ok", rt_builtin("is_ok", bi_is_ok));
+  rt_global_set("is_err", rt_builtin("is_err", bi_is_err));
+  rt_global_set("unwrap", rt_builtin("unwrap", bi_unwrap));
+  rt_global_set("unwrap_err", rt_builtin("unwrap_err", bi_unwrap_err));
   rt_global_set("ord", rt_builtin("ord", bi_ord));
   rt_global_set("chr", rt_builtin("chr", bi_chr));
   rt_global_set("range", rt_builtin("range", bi_range));
@@ -2428,7 +2562,9 @@ Value rt_call(Value fn, Value *args, int n) {
           for (int i = n; i < f->arity; i++) passed[i] = PYREL_NONE;
         }
         rt_enter_call();
+        rt_trace_push(f->name, rt_source_path(), 0);
         Value r = ((Value (*)(Value *))f->native)(passed);
+        rt_trace_pop();
         rt_leave_call();
         if (passed != args) free(passed);
         return r;

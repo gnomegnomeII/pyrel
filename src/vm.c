@@ -699,6 +699,7 @@ static Value vm_exec(VMState *s) {
           if (s->nframes >= VM_FRAME_LIMIT)
             rt_fatal("recursion limit exceeded (%d nested calls)", VM_FRAME_LIMIT);
           rt_enter_call();
+          rt_trace_push(vf->name, rt_source_path(), 0);
           int nl = vf->nslots > 0 ? vf->nslots : 1;
           f->ip = ip;
           if (fb + nl + 16 > s->cap) stack_need(s, fb + nl + 16);
@@ -778,7 +779,10 @@ static Value vm_exec(VMState *s) {
       case VOP_NEXT: st[sp] = rt_iter_next(st[sp - 1]); sp++; break;
       case VOP_RETURN: {
         Value r = st[sp - 1];
-        if (f->held) rt_leave_call();
+        if (f->held) {
+          rt_trace_pop();
+          rt_leave_call();
+        }
         s->nframes--;
         s->sp = base;
         sp = base;

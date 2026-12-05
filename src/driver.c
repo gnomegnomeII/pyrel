@@ -35,8 +35,10 @@ static int run_argv(char **argv) {
 #include "parser.h"
 #include "resolver.h"
 #include "runtime.h"
+#include "util.h"
 
 static const char *g_runtime_lib = NULL;
+static char g_native_source[512] = "<source>";
 
 void PYREL_set_runtime_lib(const char *path) {
   g_runtime_lib = path;
@@ -64,6 +66,8 @@ static const char *PYREL_STUB_ASM =
   "mov rbp, rsp\n"
   "sub rsp, 96\n"
   "call vm_init\n"
+  "lea rcx, [rip+pyrel_source_path]\n"
+  "call rt_set_source_path\n"
   "call GetCommandLineA\n"
   "mov rcx, rax\n"
   "call PYREL_set_cmdline\n"
@@ -128,6 +132,8 @@ int PYREL_load(const char *path, Arena *a, Program **out) {
     fprintf(stderr, "pyrel: cannot read '%s'\n", path);
     return 0;
   }
+  rt_set_source_path(path);
+  snprintf(g_native_source, sizeof(g_native_source), "%s", path);
   Parser parser;
   if (!parse(&parser, src, a, out)) {
     parser_report(&parser, path);
@@ -156,10 +162,23 @@ int PYREL_link_object(const unsigned char *obj, size_t obj_len, const char *outp
   err[0] = 0;
   unsigned char *stub = NULL;
   size_t stub_len = 0;
-  if (!pyasm_assemble_buffer(PYREL_STUB_ASM, &stub, &stub_len, err, sizeof(err))) {
+  Str stub_src;
+  str_init(&stub_src);
+  str_puts(&stub_src, ".section .rdata,\"dr\"\npyrel_source_path:\n");
+  for (const unsigned char *p = (const unsigned char *)g_native_source; *p; p++) {
+    char byte_line[32];
+    snprintf(byte_line, sizeof(byte_line), ".byte %u\n", (unsigned)*p);
+    str_puts(&stub_src, byte_line);
+  }
+  str_puts(&stub_src, ".byte 0\n");
+  str_puts(&stub_src, PYREL_STUB_ASM);
+  char *stub_text = str_take(&stub_src);
+  if (!pyasm_assemble_buffer(stub_text, &stub, &stub_len, err, sizeof(err))) {
     fprintf(stderr, "pyrel: stub: %s\n", err);
+    free(stub_text);
     return 0;
   }
+  free(stub_text);
 
   PyrelObjInput in[2];
   in[0].data = stub;

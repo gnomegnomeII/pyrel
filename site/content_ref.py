@@ -405,6 +405,25 @@ ffi = [
 ]
 
 
+results = [
+    fn("ok", "ok(value?)",
+       "Builds a successful Result. Omitting the value stores <code>None</code>.",
+       'r = ok(42)\nprint(is_ok(r))\n<span class="out">True</span>'),
+    fn("err", "err(value?)",
+       "Builds a failed Result. The value is usually a string message.",
+       'r = err("boom")\nprint(is_err(r))\n<span class="out">True</span>'),
+    fn("is_ok", "is_ok(result)",
+       "Returns whether the Result is successful.", None),
+    fn("is_err", "is_err(result)",
+       "Returns whether the Result is a failure.", None),
+    fn("unwrap", "unwrap(result)",
+       "Returns the successful value. On a failure it reports the stored message with a "
+       "stack trace instead of continuing.", None),
+    fn("unwrap_err", "unwrap_err(result)",
+       "Returns the failure value. On a successful Result it reports a named error.", None),
+]
+
+
 PAGES["builtins.html"] = page(
     "Builtin functions",
     """
@@ -438,6 +457,7 @@ than returning a sentinel.</div>
             "runtime, with no dependency on an external library.", data)
     + group("http", "HTTP", "A blocking client and a single-threaded server, both enough for tools "
             "and not enough for a service.", http)
+    + group("results", "Results", "Failures as ordinary values. No exceptions and no unwinding.", results)
     + group("ffi", "C foreign function interface", "A narrow escape hatch to shared libraries. "
             "Argument counts and Pyrel-side types are checked before the call; a C prototype that "
             "does not match the arguments you pass is still a C prototype problem.", ffi)

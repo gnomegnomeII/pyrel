@@ -877,19 +877,38 @@ character classes, anchors, quantifiers, groups, alternation.</p>
 PAGES["errors.html"] = page(
     "Errors and safety",
     """
-<p>There are no exceptions. An operation that cannot be completed prints one line to
-standard error and exits with a non-zero status. That sounds harsh until you have debugged
-a program that swallowed a failure three frames up; the error you get here names the file,
-the line and what was actually wrong.</p>
+<p>There are no exceptions in the control-flow sense. An operation that cannot be completed
+reports the failure and exits with a non-zero status. The message names the file, the line
+and the call frames that led there. If you want to handle a failure in the program itself,
+use a <code>Result</code> instead of letting the runtime stop.</p>
 
 <h2>The shape of a message</h2>
 
-<pre><code>pyrel: list index out of range</code></pre>
+<pre><code>pyrel: division by zero
+  at examples/bad.pyl:2:11
+  in inner at examples/bad.pyl:1
+  in outer at examples/bad.pyl:4</code></pre>
 
-<p>Runtime errors are a single line on standard error and a non-zero exit. They do not
-usually carry a line number — the failure is raised inside the runtime, which does not know
-where in your source the bad index came from. Parse errors are the exception: they print
-<code>file.pyl:12:4: message</code> and point at the token.</p>
+<p>The interpreter and the VM track the current statement and the active function frames,
+so a failure prints the source position and a readable stack from innermost frame outward.
+Parse errors print <code>file.pyl:12:4: message</code> followed by the offending line and a
+caret under the column. Native executables start without the C runtime's standard streams,
+so they write diagnostics straight to the OS error handle; a native fault names the source
+file, though its line field is currently zero.</p>
+
+<h2>Results you can handle</h2>
+
+<p><code>ok(value)</code> and <code>err(value)</code> build a Result. <code>is_ok</code>,
+<code>is_err</code>, <code>unwrap</code> and <code>unwrap_err</code> inspect it. Unwrapping
+the wrong side reports a named error with the Result's message instead of crashing. There is
+no <code>try</code> and no exception unwinding: a Result is an ordinary value you pass and
+branch on.</p>
+
+<pre><code>r = ok(42)
+print(is_ok(r))
+print(unwrap(r))
+e = err("boom")
+print(unwrap_err(e))</code></pre>
 
 <h2>What is checked, always</h2>
 

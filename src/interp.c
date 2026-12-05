@@ -196,6 +196,7 @@ static void make_class(Stmt *s, int fbase, Ctx *cx) {
 }
 
 static void exec_stmt(Stmt *s, int fbase, Ctx *cx) {
+  rt_set_location(rt_source_path(), s->line, s->col);
   if (__builtin_expect(g_prof, 0)) {
     g_ops++;
     if (g_cur_fn >= 0) g_fn_ops[g_cur_fn]++;
@@ -355,7 +356,9 @@ static Value call_ast_function(Stmt *def, Value *args, int n, Ctx *cx) {
   sub.fl = &inner;
   sub.frame = fa->stack + fbase;
 
+  rt_trace_push(def->as.def.name, rt_source_path(), def->line);
   exec_block(def->as.def.body, fbase, &sub);
+  rt_trace_pop();
 
   Value result = inner.ret;
   g_cur_fn = saved_fn;

@@ -634,10 +634,29 @@ static Stmt *parse_stmt(Parser *p) {
 void parser_report(const Parser *p, const char *path) {
   if (!p->error) return;
   fprintf(stderr, "%s:%d:%d: %s\n", path, p->error_line, p->error_col, p->error);
+  if (!p->src) return;
+  int line = 1;
+  const char *start = p->src;
+  while (start && *start && line < p->error_line) {
+    if (*start == '\n') line++;
+    start++;
+  }
+  if (!start || !*start) return;
+  const char *end = start;
+  while (*end && *end != '\n') end++;
+  size_t width = (size_t)(end - start);
+  fputs("  | ", stderr);
+  fwrite(start, 1, width, stderr);
+  fputc('\n', stderr);
+  fputs("  | ", stderr);
+  int col = p->error_col > 0 ? p->error_col : 1;
+  for (int i = 1; i < col; i++) fputc(' ', stderr);
+  fputs("^\n", stderr);
 }
 
 int parse(Parser *p, const char *src, Arena *arena, Program **out) {
   memset(p, 0, sizeof(*p));
+  p->src = src;
   p->arena = arena;
   p->next_fn_id = 0;
   if (!lex(&p->lx, src)) {

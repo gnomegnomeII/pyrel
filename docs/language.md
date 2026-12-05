@@ -182,8 +182,10 @@ pyrel fmt file.pyl [-o output]
 
 `run` defaults to the native backend. `check` warns about unreachable
 statements, self-assignment, constant conditions and division by a literal
-zero. Parse errors carry a line and column; runtime errors are reported by the
-runtime without source positions.
+zero. Parse errors print the file, line, column and a caret under the token.
+Runtime errors print the source position and the active function frames.
+`ok(value)`, `err(value)`, `is_ok`, `is_err`, `unwrap` and `unwrap_err` let a
+program handle failure as a value instead of stopping at the fault.
 
 Other builtins worth knowing: `regex_match`, `regex_find`, `csv_parse`,
 `csv_stringify`, `hash`, `crc32`, `hex`, `gcd`, `lcm`, `clamp`, `lerp`,
