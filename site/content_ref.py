@@ -381,6 +381,30 @@ utf8 = [
 ]
 
 
+ffi = [
+    fn("ffi_open", "ffi_open(path)",
+       "Loads a shared library by platform path. A missing library is a named runtime error, never "
+       "a silent <code>None</code>. The handle stays open for the life of the process.",
+       'lib = ffi_open("msvcrt.dll")'),
+    fn("ffi_libc", "ffi_libc()",
+       "Opens the platform C runtime without hard-coding its filename: <code>msvcrt.dll</code> on "
+       "Windows, <code>libSystem</code> on macOS and <code>libc.so.6</code> on Linux.",
+       'lib = ffi_libc()'),
+    fn("ffi_sym", "ffi_sym(library, name)",
+       "Resolves a symbol by name. A missing symbol reports its name and the platform error.",
+       'f = ffi_sym(lib, "abs")'),
+    fn("ffi_call", "ffi_call(function, arguments)",
+       "Calls a C function with up to six arguments. Integers, booleans and strings are accepted; "
+       "strings are passed as pointers to their UTF-8 bytes. The 32-bit integer result is "
+       "sign-extended.",
+       'print(ffi_call(f, [-42]))\n<span class="out">42</span>'),
+    fn("ffi_call64", "ffi_call64(function, arguments)",
+       "Same call path as <code>ffi_call</code>, but returns the raw 64-bit register value. Use it "
+       "for pointer and <code>size_t</code> results.",
+       'print(ffi_call64(f, ["hello"]))\n<span class="out">5</span>'),
+]
+
+
 PAGES["builtins.html"] = page(
     "Builtin functions",
     """
@@ -414,6 +438,9 @@ than returning a sentinel.</div>
             "runtime, with no dependency on an external library.", data)
     + group("http", "HTTP", "A blocking client and a single-threaded server, both enough for tools "
             "and not enough for a service.", http)
+    + group("ffi", "C foreign function interface", "A narrow escape hatch to shared libraries. "
+            "Argument counts and Pyrel-side types are checked before the call; a C prototype that "
+            "does not match the arguments you pass is still a C prototype problem.", ffi)
     + group("parallel", "parallel module", "The worker pool. Full chapter: "
             "<a href=\"concurrency.html\">Concurrency</a>.", parallel_mod)
     + group("sys", "sys and time modules", "Process facts and clocks.", sysmod),

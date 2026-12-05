@@ -194,6 +194,15 @@ UTF-8 strings get their own set: `utf8_valid`, `utf8_len`, `utf8_byte_len`,
 indexing and `len` count bytes; the `utf8_*` names decode code points explicitly
 and reject malformed sequences with a named error.
 
+The C FFI is another small builtin family: `ffi_open(path)`, `ffi_libc()`,
+`ffi_sym(library, name)`, `ffi_call(function, args)` and
+`ffi_call64(function, args)`. Calls take at most six arguments, each an integer,
+boolean or string. Strings are passed as pointers to their UTF-8 bytes.
+`ffi_call` sign-extends a 32-bit result; `ffi_call64` returns the raw 64-bit
+value for pointers and `size_t`. Pyrel validates arity, types and symbol names
+before the call. A mismatched C prototype is outside that check, so the FFI is
+deliberately narrow.
+
 ## Where this is not Python
 
 These are the differences people hit most often:

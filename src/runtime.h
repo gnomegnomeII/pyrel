@@ -33,7 +33,9 @@ typedef enum {
   OBJ_MODULE,
   OBJ_DICT,
   OBJ_VMFUNC,
-  OBJ_BUFFER
+  OBJ_BUFFER,
+  OBJ_FFI_LIB,
+  OBJ_FFI_FUNC
 } ObjType;
 
 typedef struct Obj {
@@ -48,6 +50,16 @@ typedef struct Obj {
 /* Proves a value is a live object header before anything reads through it.
    A wild or stale pointer fails here instead of faulting somewhere else. */
 Obj *rt_check_obj(Value v, const char *ctx);
+
+typedef struct {
+  Obj h;
+  void *handle;
+} FfiLibObj;
+
+typedef struct {
+  Obj h;
+  void *proc;
+} FfiFuncObj;
 
 typedef struct {
   Obj h;

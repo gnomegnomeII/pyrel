@@ -219,6 +219,16 @@ print(bytes(b))</div></div>
 <div class="fn" data-fn="http_post"><div class="sig">http_post<span class="args">(url, body, headers?)</span></div><p>Posts <code>body</code> and returns the response body. The optional third argument is a dictionary of extra request headers.</p></div>
 <div class="fn" data-fn="http_request"><div class="sig">http_request<span class="args">(method, url, body?, headers?)</span></div><p>The general form behind the other two. Returns the body only — the status line is not exposed, so a 404 arrives looking like a successful page.</p></div>
 <div class="fn" data-fn="http_server"><div class="sig">http_server<span class="args">(port, handler)</span></div><p>Binds a TCP port and serves until the process exits. The handler receives one dictionary with <code>method</code>, <code>path</code>, <code>body</code> and <code>query</code>, and returns the response body. One request at a time, on the calling thread.</p></div>
+</div><h2 id="ffi">C foreign function interface</h2>
+<p>A narrow escape hatch to shared libraries. Argument counts and Pyrel-side types are checked before the call; a C prototype that does not match the arguments you pass is still a C prototype problem.</p>
+<div data-group="ffi">
+<div class="fn" data-fn="ffi_open"><div class="sig">ffi_open<span class="args">(path)</span></div><p>Loads a shared library by platform path. A missing library is a named runtime error, never a silent <code>None</code>. The handle stays open for the life of the process.</p><div class="ex">lib = ffi_open("msvcrt.dll")</div></div>
+<div class="fn" data-fn="ffi_libc"><div class="sig">ffi_libc<span class="args">()</span></div><p>Opens the platform C runtime without hard-coding its filename: <code>msvcrt.dll</code> on Windows, <code>libSystem</code> on macOS and <code>libc.so.6</code> on Linux.</p><div class="ex">lib = ffi_libc()</div></div>
+<div class="fn" data-fn="ffi_sym"><div class="sig">ffi_sym<span class="args">(library, name)</span></div><p>Resolves a symbol by name. A missing symbol reports its name and the platform error.</p><div class="ex">f = ffi_sym(lib, "abs")</div></div>
+<div class="fn" data-fn="ffi_call"><div class="sig">ffi_call<span class="args">(function, arguments)</span></div><p>Calls a C function with up to six arguments. Integers, booleans and strings are accepted; strings are passed as pointers to their UTF-8 bytes. The 32-bit integer result is sign-extended.</p><div class="ex">print(ffi_call(f, [-42]))
+<span class="out">42</span></div></div>
+<div class="fn" data-fn="ffi_call64"><div class="sig">ffi_call64<span class="args">(function, arguments)</span></div><p>Same call path as <code>ffi_call</code>, but returns the raw 64-bit register value. Use it for pointer and <code>size_t</code> results.</p><div class="ex">print(ffi_call64(f, ["hello"]))
+<span class="out">5</span></div></div>
 </div><h2 id="parallel">parallel module</h2>
 <p>The worker pool. Full chapter: <a href="concurrency.html">Concurrency</a>.</p>
 <div data-group="parallel">

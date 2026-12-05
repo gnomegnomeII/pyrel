@@ -1,6 +1,7 @@
 #include "runtime.h"
 #include "regions.h"
 #include "clockns.h"
+#include "ffi.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -2168,6 +2169,98 @@ static Value bi_utf8_from_bytes(int argc, Value *args) {
   return v;
 }
 
+static Value ffi_lib_value(void *handle) {
+  FfiLibObj *o = (FfiLibObj *)alloc_obj(sizeof(*o), OBJ_FFI_LIB);
+  o->handle = handle;
+  return (Value)(uintptr_t)o;
+}
+
+static FfiLibObj *ffi_lib_arg(Value v) {
+  if (!V_IS_OBJ(v)) rt_fatal("ffi_sym() expects a library handle");
+  Obj *o = rt_check_obj(v, "ffi_sym");
+  if (!o || o->type != OBJ_FFI_LIB) rt_fatal("ffi_sym() expects a library handle");
+  return (FfiLibObj *)o;
+}
+
+static FfiFuncObj *ffi_func_arg(Value v, const char *fn) {
+  if (!V_IS_OBJ(v)) rt_fatal("%s() expects a function handle", fn);
+  Obj *o = rt_check_obj(v, fn);
+  if (!o || o->type != OBJ_FFI_FUNC) rt_fatal("%s() expects a function handle", fn);
+  return (FfiFuncObj *)o;
+}
+
+static Value bi_ffi_open(int argc, Value *args) {
+  if (argc != 1) rt_fatal("ffi_open() takes exactly one path");
+  StringObj *s = utf8_arg(args[0], "ffi_open");
+  char err[256];
+  void *h = pyrel_ffi_open(s->data, err, sizeof(err));
+  if (!h) rt_fatal("ffi_open(): %s", pyrel_ffi_error());
+  return ffi_lib_value(h);
+}
+
+static Value bi_ffi_libc(int argc, Value *args) {
+  if (argc) rt_fatal("ffi_libc() takes no arguments");
+  char err[256];
+  void *h = pyrel_ffi_libc(err, sizeof(err));
+  if (!h) rt_fatal("ffi_libc(): %s", pyrel_ffi_error());
+  return ffi_lib_value(h);
+}
+
+static Value bi_ffi_sym(int argc, Value *args) {
+  if (argc != 2) rt_fatal("ffi_sym() takes a library and a symbol name");
+  FfiLibObj *lib = ffi_lib_arg(args[0]);
+  StringObj *name = utf8_arg(args[1], "ffi_sym");
+  void *proc = pyrel_ffi_sym(lib->handle, name->data);
+  if (!proc) rt_fatal("ffi_sym(): %s", pyrel_ffi_error());
+  FfiFuncObj *o = (FfiFuncObj *)alloc_obj(sizeof(*o), OBJ_FFI_FUNC);
+  o->proc = proc;
+  return (Value)(uintptr_t)o;
+}
+
+static int ffi_word(Value v, uint64_t *out) {
+  if (V_IS_INT(v)) {
+    *out = (uint64_t)(int64_t)V_INT(v);
+    return 1;
+  }
+  if (V_IS_BOOL(v)) {
+    *out = (uint64_t)(v == PYREL_TRUE);
+    return 1;
+  }
+  if (V_IS_OBJ(v)) {
+    Obj *o = rt_check_obj(v, "ffi_call");
+    if (o->type == OBJ_STRING) {
+      *out = (uint64_t)(uintptr_t)((StringObj *)o)->data;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static Value ffi_do_call(int argc, Value *args, const char *fn, int narrow) {
+  if (argc != 2) rt_fatal("%s() takes a function handle and a list of arguments", fn);
+  FfiFuncObj *f = ffi_func_arg(args[0], fn);
+  if (!V_IS_OBJ(args[1]) || ((Obj *)(uintptr_t)args[1])->type != OBJ_LIST)
+    rt_fatal("%s() expects a list of arguments", fn);
+  ListObj *l = (ListObj *)(uintptr_t)args[1];
+  if (l->len > 6) rt_fatal("%s() supports at most six arguments", fn);
+  uint64_t words[6] = {0, 0, 0, 0, 0, 0};
+  for (size_t i = 0; i < l->len; i++) {
+    if (!ffi_word(l->items[i], &words[i]))
+      rt_fatal("%s() accepts only integers, booleans and strings", fn);
+  }
+  uint64_t raw = pyrel_ffi_call(f->proc, words, (int)l->len);
+  if (narrow) return V_FROM_INT((int64_t)(int32_t)(uint32_t)raw);
+  return V_FROM_INT((int64_t)raw);
+}
+
+static Value bi_ffi_call(int argc, Value *args) {
+  return ffi_do_call(argc, args, "ffi_call", 1);
+}
+
+static Value bi_ffi_call64(int argc, Value *args) {
+  return ffi_do_call(argc, args, "ffi_call64", 0);
+}
+
 Value rt_import(Value name) {
   return bi_import(1, &name);
 }
@@ -2182,6 +2275,11 @@ void rt_install_builtins(void) {
   rt_global_set("utf8_at", rt_builtin("utf8_at", bi_utf8_at));
   rt_global_set("utf8_slice", rt_builtin("utf8_slice", bi_utf8_slice));
   rt_global_set("utf8_from_bytes", rt_builtin("utf8_from_bytes", bi_utf8_from_bytes));
+  rt_global_set("ffi_open", rt_builtin("ffi_open", bi_ffi_open));
+  rt_global_set("ffi_libc", rt_builtin("ffi_libc", bi_ffi_libc));
+  rt_global_set("ffi_sym", rt_builtin("ffi_sym", bi_ffi_sym));
+  rt_global_set("ffi_call", rt_builtin("ffi_call", bi_ffi_call));
+  rt_global_set("ffi_call64", rt_builtin("ffi_call64", bi_ffi_call64));
   rt_global_set("ord", rt_builtin("ord", bi_ord));
   rt_global_set("chr", rt_builtin("chr", bi_chr));
   rt_global_set("range", rt_builtin("range", bi_range));

@@ -46,6 +46,7 @@ set(PYREL_CORE_SOURCES
   src/pathmod.c
   src/parallel.c
   src/clockns.c
+  src/ffi.c
   src/vm.c
   src/embed.c
   src/driver.c
@@ -77,6 +78,8 @@ target_compile_definitions(pyrelcore PUBLIC
 
 if(WIN32)
   target_link_libraries(pyrelcore PUBLIC ws2_32)
+else()
+  target_link_libraries(pyrelcore PUBLIC ${CMAKE_DL_LIBS})
 endif()
 
 add_executable(pyrel src/main.c)

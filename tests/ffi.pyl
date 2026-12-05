@@ -1,0 +1,7 @@
+lib = ffi_libc()
+absf = ffi_sym(lib, "abs")
+assert(ffi_call(absf, [-42]) == 42)
+atoif = ffi_sym(lib, "atoi")
+assert(ffi_call(atoif, ["-7"]) == -7)
+strlenf = ffi_sym(lib, "strlen")
+assert(ffi_call64(strlenf, ["hello"]) == 5)

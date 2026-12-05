@@ -81,6 +81,16 @@ Strings are UTF-8, not ASCII byte arrays. `utf8_len`, `utf8_at` and
 and `utf8_from_bytes` builds text from raw bytes. Malformed UTF-8 is reported
 by name rather than replaced or left to crash the host.
 
+There is also a small C FFI. `ffi_libc()` opens the platform C runtime,
+`ffi_open(path)` opens a shared library by name, `ffi_sym(library, name)`
+resolves a symbol, and `ffi_call` / `ffi_call64` invoke it with up to six
+integer, boolean or string arguments. Strings are passed as pointers to their
+UTF-8 bytes; `ffi_call` sign-extends a 32-bit integer result and `ffi_call64`
+returns the raw 64-bit register. Pyrel checks its side of the call — arity,
+argument types and symbol names — and reports failures by name. A C function
+whose real prototype disagrees with the arguments is still a C function, so
+the FFI is an explicit escape hatch rather than a safe wrapper.
+
 The Python resemblance stops at a few places worth knowing before you write a
 lot of code. There is no inheritance, no tuple unpacking, no ternary operator,
 no chained comparisons, no `not in`, no `bool()`, and no `//=`, `%=` or `**=`.
