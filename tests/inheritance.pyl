@@ -1,0 +1,19 @@
+class Animal:
+    def __init__(this, name):
+        this.name = name
+    def speak(this):
+        return this.name + " makes a sound"
+
+class Dog(Animal):
+    def speak(this):
+        return this.name + " barks"
+    def parent_speak(this):
+        return super(this, "speak")()
+
+d = Dog("Rex")
+assert(d.name == "Rex")
+assert(d.speak() == "Rex barks")
+assert(d.parent_speak() == "Rex makes a sound")
+assert(isinstance(d, Dog))
+assert(isinstance(d, Animal))
+assert(not isinstance("Rex", Dog))

@@ -373,10 +373,61 @@ Value rt_builtin(const char *name, BuiltinFn fn) {
   return (Value)(uintptr_t)o;
 }
 
+static ClassObj *class_base(ClassObj *c) {
+  if (!c) return NULL;
+  if (!c->base && c->base_name) {
+    Value v = rt_global_get(c->base_name);
+    Obj *bo = V_IS_OBJ(v) ? rt_check_obj(v, "class base") : NULL;
+    if (!bo || bo->type != OBJ_CLASS)
+      rt_fatal("undefined base class '%s'", c->base_name);
+    if ((ClassObj *)bo == c) rt_fatal("class '%s' cannot inherit from itself", c->name);
+    c->base = (ClassObj *)bo;
+  }
+  return c->base;
+}
+
+static Value *class_find(ClassObj *c, const char *name) {
+  for (; c; c = class_base(c)) {
+    Value *v = map_find(&c->attrs, name);
+    if (v) return v;
+  }
+  return NULL;
+}
+
 Value rt_class(const char *name) {
   ClassObj *o = (ClassObj *)alloc_obj(sizeof(*o), OBJ_CLASS);
   o->name = pyrel_strdup(name);
+  o->base = NULL;
+  o->base_name = NULL;
   return (Value)(uintptr_t)o;
+}
+
+void rt_class_set_base(Value cls, const char *base_name) {
+  Obj *o = rt_check_obj(cls, "class base");
+  if (!o || o->type != OBJ_CLASS) rt_fatal("class base expects a class");
+  ((ClassObj *)o)->base_name = pyrel_strdup(base_name);
+}
+
+Value rt_super(Value self, const char *name) {
+  Obj *o = rt_check_obj(self, "super");
+  if (!o || o->type != OBJ_INSTANCE) rt_fatal("super() expects an instance");
+  ClassObj *base = class_base(((InstanceObj *)o)->cls);
+  Value *v = class_find(base, name);
+  if (!v) rt_fatal("super(): no attribute '%s' on the base class", name);
+  ObjType t = V_IS_OBJ(*v) ? ((Obj *)(uintptr_t)*v)->type : OBJ_STRING;
+  if (t == OBJ_FUNC || t == OBJ_VMFUNC) return rt_method(self, *v);
+  return *v;
+}
+
+Value rt_isinstance(Value obj, Value cls) {
+  if (!V_IS_OBJ(obj) || !V_IS_OBJ(cls)) return PYREL_FALSE;
+  Obj *co = rt_check_obj(cls, "isinstance");
+  if (!co || co->type != OBJ_CLASS) rt_fatal("isinstance() expects a class");
+  Obj *oo = rt_check_obj(obj, "isinstance");
+  if (!oo || oo->type != OBJ_INSTANCE) return PYREL_FALSE;
+  for (ClassObj *c = ((InstanceObj *)oo)->cls; c; c = class_base(c))
+    if (c == (ClassObj *)co) return PYREL_TRUE;
+  return PYREL_FALSE;
 }
 
 Value rt_module(const char *name) {
@@ -2389,6 +2440,17 @@ static Value bi_unwrap_err(int argc, Value *args) {
   return r->value;
 }
 
+static Value bi_super(int argc, Value *args) {
+  if (argc != 2) rt_fatal("super() takes an instance and an attribute name");
+  StringObj *name = utf8_arg(args[1], "super");
+  return rt_super(args[0], name->data);
+}
+
+static Value bi_isinstance(int argc, Value *args) {
+  if (argc != 2) rt_fatal("isinstance() takes an object and a class");
+  return rt_isinstance(args[0], args[1]);
+}
+
 Value rt_import(Value name) {
   return bi_import(1, &name);
 }
@@ -2414,6 +2476,8 @@ void rt_install_builtins(void) {
   rt_global_set("is_err", rt_builtin("is_err", bi_is_err));
   rt_global_set("unwrap", rt_builtin("unwrap", bi_unwrap));
   rt_global_set("unwrap_err", rt_builtin("unwrap_err", bi_unwrap_err));
+  rt_global_set("super", rt_builtin("super", bi_super));
+  rt_global_set("isinstance", rt_builtin("isinstance", bi_isinstance));
   rt_global_set("ord", rt_builtin("ord", bi_ord));
   rt_global_set("chr", rt_builtin("chr", bi_chr));
   rt_global_set("range", rt_builtin("range", bi_range));
@@ -2584,7 +2648,7 @@ Value rt_call(Value fn, Value *args, int n) {
     if (o->type == OBJ_CLASS) {
       ClassObj *c = (ClassObj *)o;
       Value inst = rt_instance(c);
-      Value *init = map_find(&c->attrs, "__init__");
+      Value *init = class_find(c, "__init__");
       if (init) rt_call(rt_method(inst, *init), args, n);
       return inst;
     }
@@ -2598,14 +2662,14 @@ Value rt_getattr(Value obj, const char *name) {
   if (o->type == OBJ_INSTANCE) {
     InstanceObj *in = (InstanceObj *)o;
     Value *v = map_find(&in->fields, name);
-    if (!v) v = map_find(&in->cls->attrs, name);
+    if (!v) v = class_find(in->cls, name);
     if (!v) rt_fatal("'%s' object has no attribute '%s'", in->cls->name, name);
     ObjType t = V_IS_OBJ(*v) ? ((Obj *)(uintptr_t)*v)->type : OBJ_STRING;
     if (t == OBJ_FUNC || t == OBJ_VMFUNC) return rt_method(obj, *v);
     return *v;
   }
   if (o->type == OBJ_CLASS) {
-    Value *v = map_find(&((ClassObj *)o)->attrs, name);
+    Value *v = class_find((ClassObj *)o, name);
     if (!v) rt_fatal("class has no attribute '%s'", name);
     return *v;
   }

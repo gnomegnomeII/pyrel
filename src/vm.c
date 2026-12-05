@@ -378,7 +378,9 @@ static void compile_block(Chunk *c, Block *b) {
         break;
       }
       case S_CLASS: {
-        emit(c, VOP_CONST, constant(c, rt_class(s->as.cls.name)));
+        Value cls = rt_class(s->as.cls.name);
+        if (s->as.cls.base) rt_class_set_base(cls, s->as.cls.base);
+        emit(c, VOP_CONST, constant(c, cls));
         emit(c, VOP_DUP, 0);
         if (s->slot >= 0) emit(c, VOP_STOREL, s->slot);
         else emit(c, VOP_STOREG, rt_global_cell(s->as.cls.name));

@@ -744,33 +744,34 @@ print(r.has("Ok"))
 print(r.has("Err"))
 print(r.value)</code></pre>
 
-<h2>No inheritance</h2>
+<h2>Inheritance</h2>
 
-<p>Classes do not take a base class — <code>class Square(Shape):</code> is a parse error.
-There is one class, one flat method table, and nothing to resolve. Sharing behaviour is
-done by holding the other object and calling it:</p>
+<p>A class may name a base: <code>class Dog(Animal):</code>. Attribute and method lookup
+walks the instance fields, then each class in the base chain. The base is resolved lazily
+on first use, so declaration order works the way you would expect. There is no multiple
+inheritance and no method overrides with different arities.</p>
 
-<pre><code>class Logger:
-    def log(self, message):
-        print("[log] " + message)
+<pre><code>class Animal:
+    def __init__(this, name):
+        this.name = name
+    def speak(this):
+        return this.name + " makes a sound"
 
-class Square:
-    def __init__(self, side, logger):
-        self.side = side
-        self.logger = logger
-    def area(self):
-        self.logger.log("area of " + str(self.side))
-        return self.side * self.side
+class Dog(Animal):
+    def speak(this):
+        return this.name + " barks"
+    def parent_speak(this):
+        return super(this, "speak")()
 
-sq = Square(4, Logger())
-print(sq.area())</code></pre>
+d = Dog("Rex")
+print(d.speak())
+print(d.parent_speak())
+print(isinstance(d, Animal))</code></pre>
 
-<pre><code>[log] area of 4
-16</code></pre>
-
-<p>That is composition, it costs one attribute read per call, and it keeps the object
-model small enough to describe in a paragraph. Method lookup is a hash probe on the
-instance, then a hash probe on the class.</p>
+<p><code>super(instance, name)</code> returns a bound method from the base class; call it
+with <code>()</code>. <code>isinstance(value, Class)</code> walks the same chain. Both are
+runtime builtins and work on all three backends. Composition still works — a class can hold
+another object and delegate to it — but it is no longer the only way to share behaviour.</p>
 
 <h2>Attribute rules</h2>
 

@@ -123,10 +123,14 @@ typedef struct {
   int count;
 } Map;
 
-typedef struct {
+typedef struct ClassObj ClassObj;
+
+typedef struct ClassObj {
   Obj h;
   const char *name;
   Map attrs;
+  ClassObj *base;
+  const char *base_name;
 } ClassObj;
 
 typedef struct {
@@ -197,6 +201,7 @@ Value rt_list(Value *items, int n);
 Value rt_func(const char *name, int arity, void *native, void *ast);
 Value rt_builtin(const char *name, BuiltinFn fn);
 Value rt_class(const char *name);
+void rt_class_set_base(Value cls, const char *base_name);
 Value rt_module(const char *name);
 Value rt_dict_pairs(Value *pairs, int n);
 Value rt_vmfunc(const char *name, int arity, void *chunk, int nslots);
@@ -251,6 +256,8 @@ void rt_set_location(const char *file, int line, int col);
 void rt_trace_push(const char *name, const char *file, int line);
 void rt_trace_pop(void);
 void rt_divzero(void);
+Value rt_super(Value self, const char *name);
+Value rt_isinstance(Value obj, Value cls);
 Value rt_iter(Value v);
 Value rt_iter_next(Value it);
 

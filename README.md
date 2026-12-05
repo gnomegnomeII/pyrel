@@ -114,7 +114,8 @@ whose real prototype disagrees with the arguments is still a C function, so
 the FFI is an explicit escape hatch rather than a safe wrapper.
 
 The Python resemblance stops at a few places worth knowing before you write a
-lot of code. There is no inheritance, no tuple unpacking, no ternary operator,
+lot of code. There is single inheritance by naming a base class — no multiple
+inheritance — and no tuple unpacking, no ternary operator,
 no chained comparisons, no `not in`, no `bool()`, and no `//=`, `%=` or `**=`.
 Ranges are not subscriptable. Dicts are not iterable and come back in hash
 order. User functions are not arity-checked. Lambdas do not close over

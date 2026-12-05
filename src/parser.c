@@ -395,9 +395,16 @@ static Stmt *parse_def(Parser *p) {
 static Stmt *parse_class(Parser *p) {
   Token *kw = expect(p, TK_CLASS);
   Token *name = expect(p, TK_IDENT);
+  char *base = NULL;
+  if (eat(p, TK_LPAREN)) {
+    Token *base_name = expect(p, TK_IDENT);
+    base = xstrdup(base_name->text);
+    expect(p, TK_RPAREN);
+  }
   Block *body = parse_block(p);
   Stmt *s = stmt_new(p->arena, S_CLASS, kw->line, kw->col);
   s->as.cls.name = xstrdup(name->text);
+  s->as.cls.base = base;
   s->as.cls.body = body;
   return s;
 }
@@ -459,6 +466,7 @@ static Stmt *parse_struct(Parser *p) {
   block_add(body, init);
   Stmt *cls = stmt_new(p->arena, S_CLASS, kw->line, kw->col);
   cls->as.cls.name = xstrdup(name->text);
+  cls->as.cls.base = NULL;
   cls->as.cls.body = body;
   return cls;
 }
@@ -556,6 +564,7 @@ static Stmt *parse_enum(Parser *p) {
   block_add(body, has);
   Stmt *cls = stmt_new(p->arena, S_CLASS, kw->line, kw->col);
   cls->as.cls.name = xstrdup(name->text);
+  cls->as.cls.base = NULL;
   cls->as.cls.body = body;
   return cls;
 }

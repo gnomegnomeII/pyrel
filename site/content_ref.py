@@ -29,6 +29,14 @@ def group(anchor, title, note, entries):
 
 
 core = [
+    fn("super", "super(instance, name)",
+       "Returns a bound method from the instance's base class. Call the result with parentheses. "
+       "A missing attribute is a named error.",
+       'super(this, "speak")()'),
+    fn("isinstance", "isinstance(value, class)",
+       "Walks the instance's class chain and returns whether the value is an instance of the "
+       "given class or one of its bases.",
+       'print(isinstance(d, Animal))\n<span class="out">True</span>'),
     fn("print", "print(value, ...)",
        "Writes the arguments to standard output separated by single spaces, then a newline. "
        "Returns <code>None</code>. This is the only output builtin — there is no <code>println</code>.",

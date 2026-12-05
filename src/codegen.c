@@ -399,6 +399,12 @@ static void emit_class(Cg *cg, Stmt *s) {
   emit(cg, "lea @1, [rip+.LC%d]", cg_string(cg, s->as.cls.name));
   emit_call_runtime(cg, "rt_class");
   emit(cg, "mov [rbp-%d], rax", slot * 8);
+  if (s->as.cls.base) {
+    emit(cg, "mov @1, [rbp-%d]", slot * 8);
+    emit(cg, "lea @2, [rip+.LC%d]", cg_string(cg, s->as.cls.base));
+    emit_call_runtime(cg, "rt_class_set_base");
+    emit(cg, "mov rax, [rbp-%d]", slot * 8);
+  }
   emit_store_named(cg, s->as.cls.name, s->slot);
   for (int i = 0; i < s->as.cls.body->n; i++) {
     Stmt *m = s->as.cls.body->items[i];

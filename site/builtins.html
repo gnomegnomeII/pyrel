@@ -59,6 +59,9 @@ than returning a sentinel.</div>
 <h2 id="core">Core</h2>
 <p>Output, conversion, iteration and the list-level helpers.</p>
 <div data-group="core">
+<div class="fn" data-fn="super"><div class="sig">super<span class="args">(instance, name)</span></div><p>Returns a bound method from the instance's base class. Call the result with parentheses. A missing attribute is a named error.</p><div class="ex">super(this, "speak")()</div></div>
+<div class="fn" data-fn="isinstance"><div class="sig">isinstance<span class="args">(value, class)</span></div><p>Walks the instance's class chain and returns whether the value is an instance of the given class or one of its bases.</p><div class="ex">print(isinstance(d, Animal))
+<span class="out">True</span></div></div>
 <div class="fn" data-fn="print"><div class="sig">print<span class="args">(value, ...)</span></div><p>Writes the arguments to standard output separated by single spaces, then a newline. Returns <code>None</code>. This is the only output builtin — there is no <code>println</code>.</p><div class="ex">print(&quot;a&quot;, 1, True)
 <span class="out">a 1 True</span></div></div>
 <div class="fn" data-fn="input"><div class="sig">input<span class="args">(prompt?)</span></div><p>Prints the prompt without a newline, flushes, and reads one line from standard input with the trailing newline removed. End of input returns the empty string, not an error.</p><div class="ex">name = input("who? ")

@@ -92,7 +92,8 @@ def apply(fn, xs):
 ```
 
 Functions are first-class and recursive. Classes give you methods, `self` and
-attribute assignment. There is no inheritance. Lambdas are first-class too,
+attribute assignment. A class may name one base class in parentheses; lookup
+walks that chain. Lambdas are first-class too,
 but they do not capture enclosing function locals: a free name resolves to a
 global, not to the local of the function that created the lambda.
 
@@ -273,7 +274,7 @@ deliberately narrow.
 
 These are the differences people hit most often:
 
-- No inheritance, and no tuple unpacking.
+- Single inheritance only; no multiple inheritance or mixins.
 - No ternary operator and no chained comparisons — write `a < b and b < c`.
 - No `not in`; use `not (x in xs)`.
 - No `bool()` builtin.

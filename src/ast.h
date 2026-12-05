@@ -181,6 +181,7 @@ typedef struct {
 
 typedef struct {
   char *name;
+  char *base;
   Block *body;
 } ClassData;
 
