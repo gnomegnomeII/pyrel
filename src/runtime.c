@@ -1980,6 +1980,194 @@ static Value bi_frombytes(int argc, Value *args) {
   return r;
 }
 
+/* UTF-8 is decoded here rather than assumed to be a byte array. Every
+   decoder call is bounded and rejects overlong forms, surrogates and code
+   points above U+10FFFF before any value is handed back to user code. */
+static int utf8_decode(const unsigned char *s, size_t len, size_t *pos, uint32_t *cp) {
+  size_t i = *pos;
+  unsigned char c = s[i];
+  size_t need;
+  uint32_t v;
+
+  if (c < 0x80) {
+    *cp = c;
+    *pos = i + 1;
+    return 1;
+  }
+  if ((c & 0xE0) == 0xC0) {
+    if (c < 0xC2) return 0;
+    need = 1;
+    v = c & 0x1Fu;
+  } else if ((c & 0xF0) == 0xE0) {
+    need = 2;
+    v = c & 0x0Fu;
+  } else if ((c & 0xF8) == 0xF0) {
+    if (c > 0xF4) return 0;
+    need = 3;
+    v = c & 0x07u;
+  } else {
+    return 0;
+  }
+  if (i + need >= len) return 0;
+  for (size_t k = 1; k <= need; k++) {
+    unsigned char d = s[i + k];
+    if ((d & 0xC0) != 0x80) return 0;
+    v = (v << 6) | (uint32_t)(d & 0x3Fu);
+  }
+  if ((need == 1 && v < 0x80) || (need == 2 && v < 0x800) ||
+      (need == 3 && v < 0x10000)) return 0;
+  if (v > 0x10FFFFu || (v >= 0xD800u && v <= 0xDFFFu)) return 0;
+  *cp = v;
+  *pos = i + need + 1;
+  return 1;
+}
+
+static StringObj *utf8_arg(Value v, const char *fn) {
+  if (!V_IS_OBJ(v)) rt_fatal("%s() expects a string", fn);
+  Obj *o = rt_check_obj(v, fn);
+  if (!o || o->type != OBJ_STRING) rt_fatal("%s() expects a string", fn);
+  return (StringObj *)o;
+}
+
+static int64_t utf8_count(const StringObj *s, int fatal_on_error) {
+  const unsigned char *p = (const unsigned char *)s->data;
+  size_t pos = 0;
+  int64_t n = 0;
+  while (pos < s->len) {
+    uint32_t cp;
+    if (!utf8_decode(p, s->len, &pos, &cp)) {
+      if (fatal_on_error) rt_fatal("utf8: invalid byte sequence in string");
+      return -1;
+    }
+    n++;
+  }
+  return n;
+}
+
+static Value bi_utf8_valid(int argc, Value *args) {
+  if (argc != 1) rt_fatal("utf8_valid() takes exactly one argument");
+  return utf8_count(utf8_arg(args[0], "utf8_valid"), 0) < 0 ? PYREL_FALSE : PYREL_TRUE;
+}
+
+static Value bi_utf8_len(int argc, Value *args) {
+  if (argc != 1) rt_fatal("utf8_len() takes exactly one argument");
+  return V_FROM_INT(utf8_count(utf8_arg(args[0], "utf8_len"), 1));
+}
+
+static Value bi_utf8_byte_len(int argc, Value *args) {
+  if (argc != 1) rt_fatal("utf8_byte_len() takes exactly one argument");
+  return V_FROM_INT((int64_t)utf8_arg(args[0], "utf8_byte_len")->len);
+}
+
+static Value bi_utf8_at(int argc, Value *args) {
+  if (argc != 2) rt_fatal("utf8_at() takes a string and an index");
+  StringObj *s = utf8_arg(args[0], "utf8_at");
+  if (!V_IS_INT(args[1])) rt_fatal("utf8_at() index must be an integer");
+  int64_t idx = V_INT(args[1]);
+  if (idx < 0) rt_fatal("utf8_at() index out of range");
+  const unsigned char *p = (const unsigned char *)s->data;
+  size_t pos = 0;
+  int64_t i = 0;
+  while (pos < s->len) {
+    uint32_t cp;
+    if (!utf8_decode(p, s->len, &pos, &cp))
+      rt_fatal("utf8_at(): invalid byte sequence in string");
+    if (i == idx) return V_FROM_INT((int64_t)cp);
+    i++;
+  }
+  rt_fatal("utf8_at() index out of range");
+  return PYREL_NONE;
+}
+
+static Value bi_utf8_slice(int argc, Value *args) {
+  if (argc != 3) rt_fatal("utf8_slice() takes a string, a start and an end");
+  StringObj *s = utf8_arg(args[0], "utf8_slice");
+  if (!V_IS_INT(args[1]) || !V_IS_INT(args[2]))
+    rt_fatal("utf8_slice() indexes must be integers");
+  int64_t start = V_INT(args[1]);
+  int64_t end = V_INT(args[2]);
+  int64_t count = utf8_count(s, 1);
+  if (start < 0 || end < start || end > count)
+    rt_fatal("utf8_slice() range out of bounds");
+  const unsigned char *p = (const unsigned char *)s->data;
+  size_t pos = 0;
+  size_t from = 0;
+  size_t to = 0;
+  for (int64_t i = 0; i < end; i++) {
+    uint32_t cp;
+    if (!utf8_decode(p, s->len, &pos, &cp))
+      rt_fatal("utf8_slice(): invalid byte sequence in string");
+    if (i == start - 1) from = pos;
+    if (i == end - 1) to = pos;
+  }
+  if (start == end) {
+    from = to = 0;
+    pos = 0;
+    for (int64_t i = 0; i < start; i++) {
+      uint32_t cp;
+      if (!utf8_decode(p, s->len, &pos, &cp))
+        rt_fatal("utf8_slice(): invalid byte sequence in string");
+    }
+    from = to = pos;
+  }
+  return rt_string_make((const char *)p + from, to - from);
+}
+
+static Value bi_ord(int argc, Value *args) {
+  if (argc != 1) rt_fatal("ord() takes exactly one argument");
+  StringObj *s = utf8_arg(args[0], "ord");
+  if (!s->len) rt_fatal("ord() expects a non-empty string");
+  size_t pos = 0;
+  uint32_t cp;
+  if (!utf8_decode((const unsigned char *)s->data, s->len, &pos, &cp))
+    rt_fatal("ord(): invalid byte sequence in string");
+  return V_FROM_INT((int64_t)cp);
+}
+
+static Value bi_chr(int argc, Value *args) {
+  if (argc != 1) rt_fatal("chr() takes exactly one argument");
+  if (!V_IS_INT(args[0])) rt_fatal("chr() expects an integer");
+  uint32_t cp = (uint32_t)V_INT(args[0]);
+  if (V_INT(args[0]) < 0 || cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu))
+    rt_fatal("chr() code point out of range");
+  char buf[4];
+  size_t n = 0;
+  if (cp < 0x80u) {
+    buf[n++] = (char)cp;
+  } else if (cp < 0x800u) {
+    buf[n++] = (char)(0xC0u | (cp >> 6));
+    buf[n++] = (char)(0x80u | (cp & 0x3Fu));
+  } else if (cp < 0x10000u) {
+    buf[n++] = (char)(0xE0u | (cp >> 12));
+    buf[n++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+    buf[n++] = (char)(0x80u | (cp & 0x3Fu));
+  } else {
+    buf[n++] = (char)(0xF0u | (cp >> 18));
+    buf[n++] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+    buf[n++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+    buf[n++] = (char)(0x80u | (cp & 0x3Fu));
+  }
+  return rt_string_make(buf, n);
+}
+
+static Value bi_utf8_from_bytes(int argc, Value *args) {
+  if (argc != 1) rt_fatal("utf8_from_bytes() takes exactly one argument");
+  if (!V_IS_OBJ(args[0]) || ((Obj *)(uintptr_t)args[0])->type != OBJ_LIST)
+    rt_fatal("utf8_from_bytes() expects a list of bytes");
+  ListObj *l = (ListObj *)(uintptr_t)args[0];
+  char *buf = xmalloc(l->len ? l->len : 1);
+  for (size_t i = 0; i < l->len; i++) {
+    if (!V_IS_INT(l->items[i]) || V_INT(l->items[i]) < 0 || V_INT(l->items[i]) > 255) {
+      free(buf);
+      rt_fatal("utf8_from_bytes() values must be bytes");
+    }
+    buf[i] = (char)V_INT(l->items[i]);
+  }
+  Value v = rt_string_make(buf, l->len);
+  free(buf);
+  return v;
+}
+
 Value rt_import(Value name) {
   return bi_import(1, &name);
 }
@@ -1988,6 +2176,14 @@ void rt_install_builtins(void) {
   rt_global_set("print", rt_builtin("print", bi_print));
   rt_global_set("input", rt_builtin("input", bi_input));
   rt_global_set("len", rt_builtin("len", bi_len));
+  rt_global_set("utf8_valid", rt_builtin("utf8_valid", bi_utf8_valid));
+  rt_global_set("utf8_len", rt_builtin("utf8_len", bi_utf8_len));
+  rt_global_set("utf8_byte_len", rt_builtin("utf8_byte_len", bi_utf8_byte_len));
+  rt_global_set("utf8_at", rt_builtin("utf8_at", bi_utf8_at));
+  rt_global_set("utf8_slice", rt_builtin("utf8_slice", bi_utf8_slice));
+  rt_global_set("utf8_from_bytes", rt_builtin("utf8_from_bytes", bi_utf8_from_bytes));
+  rt_global_set("ord", rt_builtin("ord", bi_ord));
+  rt_global_set("chr", rt_builtin("chr", bi_chr));
   rt_global_set("range", rt_builtin("range", bi_range));
   rt_global_set("str", rt_builtin("str", bi_str));
   rt_global_set("int", rt_builtin("int", bi_int));

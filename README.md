@@ -75,6 +75,12 @@ there. `stdlib/` ships `strings.pyl`, `lists.pyl`, `stats.pyl` and
 `tensrflow.pyl`, a teaching-scale tensor library. Set `PYREL_PATH` to add more
 module directories.
 
+Strings are UTF-8, not ASCII byte arrays. `utf8_len`, `utf8_at` and
+`utf8_slice` count code points; `utf8_valid` checks a sequence;
+`utf8_byte_len` counts raw bytes; `ord` and `chr` convert single code points;
+and `utf8_from_bytes` builds text from raw bytes. Malformed UTF-8 is reported
+by name rather than replaced or left to crash the host.
+
 The Python resemblance stops at a few places worth knowing before you write a
 lot of code. There is no inheritance, no tuple unpacking, no ternary operator,
 no chained comparisons, no `not in`, no `bool()`, and no `//=`, `%=` or `**=`.

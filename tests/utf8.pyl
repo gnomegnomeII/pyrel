@@ -1,0 +1,13 @@
+s = "héllo🧡"
+assert(utf8_valid(s))
+assert(utf8_len(s) == 6)
+assert(utf8_byte_len(s) == 10)
+assert(utf8_at(s, 1) == 233)
+assert(utf8_at(s, 5) == 129505)
+assert(ord(utf8_slice(s, 1, 2)) == 233)
+assert(chr(128512) == "😀")
+assert(utf8_len(chr(128512)) == 1)
+assert(ord("A") == 65)
+assert(not utf8_valid(utf8_from_bytes([255, 65])))
+assert(utf8_valid(utf8_from_bytes([195, 169])))
+assert(utf8_len(utf8_from_bytes([195, 169])) == 1)

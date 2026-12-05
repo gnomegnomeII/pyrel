@@ -109,6 +109,25 @@ print(rand())</div></div>
 <div class="fn" data-fn="strip"><div class="sig">text.strip<span class="args">()</span></div><p>Removes leading and trailing whitespace.</p><div class="ex">print(&quot;[&quot; + &quot;  x  &quot;.strip() + &quot;]&quot;)</div></div>
 <div class="fn" data-fn="join"><div class="sig">text.join<span class="args">(list)</span></div><p>Method form: uses <code>text</code> as the separator.</p><div class="ex">print(&quot;-&quot;.join([&quot;a&quot;, &quot;b&quot;]))</div></div>
 <div class="fn" data-fn="split"><div class="sig">text.split<span class="args">(separator?)</span></div><p>Method form of <code>split</code>.</p><div class="ex">print(&quot;a,b&quot;.split(&quot;,&quot;))</div></div>
+</div><h2 id="utf8">UTF-8 strings</h2>
+<p>Code-point-aware text. Ordinary string indexing and <code>len</code> count bytes; these names count characters and decode explicitly.</p>
+<div data-group="utf8">
+<div class="fn" data-fn="utf8_valid"><div class="sig">utf8_valid<span class="args">(text)</span></div><p>Returns whether <code>text</code> is well-formed UTF-8. Overlong encodings, surrogates and values above U+10FFFF are rejected without raising.</p><div class="ex">print(utf8_valid("héllo"))
+<span class="out">True</span></div></div>
+<div class="fn" data-fn="utf8_len"><div class="sig">utf8_len<span class="args">(text)</span></div><p>Counts Unicode code points rather than bytes. A malformed sequence is a fatal runtime error with a named cause.</p><div class="ex">print(utf8_len("héllo🧡"))
+<span class="out">6</span></div></div>
+<div class="fn" data-fn="utf8_byte_len"><div class="sig">utf8_byte_len<span class="args">(text)</span></div><p>Returns the byte length. This is what the ordinary <code>len</code> builtin already reports for strings.</p><div class="ex">print(utf8_byte_len("héllo"))
+<span class="out">6</span></div></div>
+<div class="fn" data-fn="utf8_at"><div class="sig">utf8_at<span class="args">(text, index)</span></div><p>Returns the code point at a zero-based code-point index. Negative or out-of-range indexes are fatal errors.</p><div class="ex">print(utf8_at("héllo", 1))
+<span class="out">233</span></div></div>
+<div class="fn" data-fn="utf8_slice"><div class="sig">utf8_slice<span class="args">(text, start, end)</span></div><p>Slices by code-point positions. The bounds are checked before any data is read.</p><div class="ex">print(utf8_slice("héllo", 1, 3))
+<span class="out">él</span></div></div>
+<div class="fn" data-fn="utf8_from_bytes"><div class="sig">utf8_from_bytes<span class="args">(values)</span></div><p>Builds a string directly from a list of byte values. No validation is performed, which makes it the way to construct malformed text for <code>utf8_valid</code>.</p><div class="ex">print(utf8_valid(utf8_from_bytes([255, 65])))
+<span class="out">False</span></div></div>
+<div class="fn" data-fn="ord"><div class="sig">ord<span class="args">(text)</span></div><p>Returns the first code point of <code>text</code>. The string must not be empty.</p><div class="ex">print(ord("A"))
+<span class="out">65</span></div></div>
+<div class="fn" data-fn="chr"><div class="sig">chr<span class="args">(codepoint)</span></div><p>Returns a one-code-point UTF-8 string. Surrogates and values outside U+0000 to U+10FFFF are rejected.</p><div class="ex">print(utf8_len(chr(128512)))
+<span class="out">1</span></div></div>
 </div><h2 id="lists">List methods</h2>
 <p>Mutating methods return <code>None</code>; transforming methods return a new list. That split is consistent, so a chain only works where a new list comes out the other side.</p>
 <div data-group="lists">

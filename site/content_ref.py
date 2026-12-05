@@ -347,6 +347,40 @@ sysmod = [
     fn("time.nanos", "time.nanos()", "Nanoseconds on the monotonic clock.", None),
 ]
 
+utf8 = [
+    fn("utf8_valid", "utf8_valid(text)",
+       "Returns whether <code>text</code> is well-formed UTF-8. Overlong encodings, surrogates and "
+       "values above U+10FFFF are rejected without raising.",
+       'print(utf8_valid("héllo"))\n<span class="out">True</span>'),
+    fn("utf8_len", "utf8_len(text)",
+       "Counts Unicode code points rather than bytes. A malformed sequence is a fatal runtime error "
+       "with a named cause.",
+       'print(utf8_len("héllo🧡"))\n<span class="out">6</span>'),
+    fn("utf8_byte_len", "utf8_byte_len(text)",
+       "Returns the byte length. This is what the ordinary <code>len</code> builtin already reports "
+       "for strings.",
+       'print(utf8_byte_len("héllo"))\n<span class="out">6</span>'),
+    fn("utf8_at", "utf8_at(text, index)",
+       "Returns the code point at a zero-based code-point index. Negative or out-of-range indexes "
+       "are fatal errors.",
+       'print(utf8_at("héllo", 1))\n<span class="out">233</span>'),
+    fn("utf8_slice", "utf8_slice(text, start, end)",
+       "Slices by code-point positions. The bounds are checked before any data is read.",
+       'print(utf8_slice("héllo", 1, 3))\n<span class="out">él</span>'),
+    fn("utf8_from_bytes", "utf8_from_bytes(values)",
+       "Builds a string directly from a list of byte values. No validation is performed, which makes "
+       "it the way to construct malformed text for <code>utf8_valid</code>.",
+       'print(utf8_valid(utf8_from_bytes([255, 65])))\n<span class="out">False</span>'),
+    fn("ord", "ord(text)",
+       "Returns the first code point of <code>text</code>. The string must not be empty.",
+       'print(ord("A"))\n<span class="out">65</span>'),
+    fn("chr", "chr(codepoint)",
+       "Returns a one-code-point UTF-8 string. Surrogates and values outside U+0000 to U+10FFFF are "
+       "rejected.",
+       'print(utf8_len(chr(128512)))\n<span class="out">1</span>'),
+]
+
+
 PAGES["builtins.html"] = page(
     "Builtin functions",
     """
@@ -365,6 +399,8 @@ than returning a sentinel.</div>
     + group("core", "Core", "Output, conversion, iteration and the list-level helpers.", core)
     + group("strings", "String methods", "Attached to string values. The free-function forms live in "
             "Core and do the same work with the receiver in a different position.", strings)
+    + group("utf8", "UTF-8 strings", "Code-point-aware text. Ordinary string indexing and "
+            "<code>len</code> count bytes; these names count characters and decode explicitly.", utf8)
     + group("lists", "List methods", "Mutating methods return <code>None</code>; transforming methods "
             "return a new list. That split is consistent, so a chain only works where a new list "
             "comes out the other side.", lists)

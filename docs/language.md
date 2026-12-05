@@ -189,6 +189,11 @@ Other builtins worth knowing: `regex_match`, `regex_find`, `csv_parse`,
 `csv_stringify`, `hash`, `crc32`, `hex`, `gcd`, `lcm`, `clamp`, `lerp`,
 `degrees`, `radians`, `hypot`, `sign`, and `http_server(port, handler)`.
 
+UTF-8 strings get their own set: `utf8_valid`, `utf8_len`, `utf8_byte_len`,
+`utf8_at`, `utf8_slice`, `utf8_from_bytes`, `ord` and `chr`. Ordinary string
+indexing and `len` count bytes; the `utf8_*` names decode code points explicitly
+and reject malformed sequences with a named error.
+
 ## Where this is not Python
 
 These are the differences people hit most often:
