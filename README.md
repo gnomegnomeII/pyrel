@@ -92,6 +92,10 @@ the existing values, `this` is an alias for `self` in methods, `new Class(...)`
 is a constructor call, and `public`, `private`, `final` and `static` are accepted
 before `class`, `struct`, `enum` and `def` with no runtime effect. They are
 syntax conveniences, not a type system; `tests/java_sugar.pyl` covers them.
+Control flow has the same flavor: `for (i = 0; i < n; i++):` is rewritten to an
+initial assignment plus a `while` loop, and `i++` / `i--` become compound
+assignments. No new opcode is involved, so both work on every backend;
+`tests/java_control.pyl` covers them.
 
 Strings are UTF-8, not ASCII byte arrays. `utf8_len`, `utf8_at` and
 `utf8_slice` count code points; `utf8_valid` checks a sequence;

@@ -523,6 +523,9 @@ static void emit_stmt(Cg *cg, Stmt *s) {
     case S_CLASS:
       emit_class(cg, s);
       break;
+    case S_BLOCK:
+      for (int i = 0; i < s->as.block->n; i++) emit_stmt(cg, s->as.block->items[i]);
+      break;
     case S_RETURN:
       if (s->as.expr) emit_expr(cg, s->as.expr);
       else emit(cg, "movabs rax, 11");
@@ -585,6 +588,9 @@ static void collect_defs(Block *b, Vec *out) {
         break;
       case S_FOR:
         collect_defs(s->as.forloop.body, out);
+        break;
+      case S_BLOCK:
+        collect_defs(s->as.block, out);
         break;
       default:
         break;
@@ -808,6 +814,7 @@ static void collect_lambda_block(Block *b, Vec *out) {
         break;
       case S_RETURN: collect_lambda_expr(s->as.expr, out); break;
       case S_CLASS: collect_lambda_block(s->as.cls.body, out); break;
+      case S_BLOCK: collect_lambda_block(s->as.block, out); break;
       default: break;
     }
   }
@@ -909,6 +916,9 @@ static int block_reassigns(Block *b, const char *name) {
         break;
       case S_CLASS:
         if (block_reassigns(s->as.cls.body, name)) return 1;
+        break;
+      case S_BLOCK:
+        if (block_reassigns(s->as.block, name)) return 1;
         break;
       default:
         break;

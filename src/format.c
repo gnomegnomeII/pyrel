@@ -235,6 +235,9 @@ static void print_stmt(Printer *pr, Stmt *s) {
       print_block(pr, s->as.cls.body);
       pr->indent--;
       break;
+    case S_BLOCK:
+      print_block(pr, s->as.block);
+      break;
     case S_RETURN:
       str_puts(&pr->out, "return");
       if (s->as.expr) {

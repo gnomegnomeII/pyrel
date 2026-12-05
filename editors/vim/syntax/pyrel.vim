@@ -73,7 +73,7 @@ syn match pyrelNumber '\<\d\+\>'
 " Punctuation that carries weight in Pyrel source.
 syn match pyrelOperator '[+*/%<>=!-]\+'
 syn match pyrelOperator ':'
-syn match pyrelDelimiter '[\[\](){}.,]'
+syn match pyrelDelimiter '[\[\](){}.,;]'
 
 " Keep highlighting sane after a long string or comment.
 syn sync match pyrelSync grouphere NONE '^\s*\(def\|class\)\s\+\h\w*\s*[(:]'

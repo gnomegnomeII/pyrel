@@ -342,6 +342,7 @@ static Expr *parse_expr(Parser *p, int min_prec) {
 static Block *parse_block(Parser *p);
 
 static Stmt *parse_stmt(Parser *p);
+static Stmt *parse_simple(Parser *p);
 
 static Block *parse_block(Parser *p) {
   expect(p, TK_COLON);
@@ -616,6 +617,30 @@ static Stmt *parse_for(Parser *p) {
   return s;
 }
 
+static Stmt *parse_cfor(Parser *p) {
+  Token *kw = expect(p, TK_FOR);
+  expect(p, TK_LPAREN);
+  Stmt *init = parse_simple(p);
+  expect(p, TK_SEMICOLON);
+  Expr *cond = parse_expr(p, 0);
+  expect(p, TK_SEMICOLON);
+  Stmt *step = parse_simple(p);
+  expect(p, TK_RPAREN);
+  Block *body = parse_block(p);
+  block_add(body, step);
+
+  Stmt *loop = stmt_new(p->arena, S_WHILE, kw->line, kw->col);
+  loop->as.loop.cond = cond;
+  loop->as.loop.body = body;
+
+  Block *outer = block_new(p->arena);
+  block_add(outer, init);
+  block_add(outer, loop);
+  Stmt *s = stmt_new(p->arena, S_BLOCK, kw->line, kw->col);
+  s->as.block = outer;
+  return s;
+}
+
 static Stmt *parse_return(Parser *p) {
   Token *kw = expect(p, TK_RETURN);
   Stmt *s = stmt_new(p->arena, S_RETURN, kw->line, kw->col);
@@ -699,16 +724,25 @@ static Stmt *parse_simple(Parser *p) {
   Expr *e = parse_expr(p, 0);
   BinOp cop = OP_ADD;
   int compound = 1;
+  int increment = 0;
   switch (peek(p)) {
     case TK_PLUSEQ: cop = OP_ADD; break;
     case TK_MINUSEQ: cop = OP_SUB; break;
     case TK_STAREQ: cop = OP_MUL; break;
     case TK_SLASHEQ: cop = OP_DIV; break;
+    case TK_PLUSPLUS: cop = OP_ADD; increment = 1; break;
+    case TK_MINUSMINUS: cop = OP_SUB; increment = 1; break;
     default: compound = 0; break;
   }
   if (compound) {
     advance(p);
-    Expr *rhs = parse_expr(p, 0);
+    Expr *rhs;
+    if (increment) {
+      rhs = expr_new(p->arena, EX_INT, start->line, start->col);
+      rhs->as.i = 1;
+    } else {
+      rhs = parse_expr(p, 0);
+    }
     Expr *lhs = clone_target(p, e);
     Expr *bin = expr_new(p->arena, EX_BIN, start->line, start->col);
     bin->as.bin.op = cop;
@@ -781,7 +815,9 @@ static Stmt *parse_stmt(Parser *p) {
     case TK_ENUM: return parse_enum(p);
     case TK_IF: return parse_if(p);
     case TK_WHILE: return parse_while(p);
-    case TK_FOR: return parse_for(p);
+    case TK_FOR:
+      if (p->toks[p->pos + 1].kind == TK_LPAREN) return parse_cfor(p);
+      return parse_for(p);
     case TK_RETURN: return parse_return(p);
     case TK_IMPORT: return parse_import(p);
     case TK_FROM: return parse_from(p);

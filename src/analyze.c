@@ -72,6 +72,9 @@ static void check_stmt(Analyzer *an, Stmt *s) {
     case S_CLASS:
       check_block(an, s->as.cls.body);
       break;
+    case S_BLOCK:
+      check_block(an, s->as.block);
+      break;
     case S_RETURN:
       check_expr(an, s->as.expr);
       break;

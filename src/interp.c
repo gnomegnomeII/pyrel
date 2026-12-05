@@ -312,6 +312,9 @@ static void exec_stmt(Stmt *s, int fbase, Ctx *cx) {
     case S_CLASS:
       make_class(s, fbase, cx);
       break;
+    case S_BLOCK:
+      exec_block(s->as.block, fbase, cx);
+      break;
     case S_RETURN:
       fl->ret = s->as.expr ? eval(s->as.expr, fbase, cx) : PYREL_NONE;
       fl->kind = 1;

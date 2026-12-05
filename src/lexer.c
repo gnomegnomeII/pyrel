@@ -293,6 +293,12 @@ int lex(Lexer *lx, const char *src) {
     if (c == '>' && n == '=') {
       push_text(lx, TK_GE, ">=", 2); advance(lx); advance(lx); continue;
     }
+    if (c == '+' && n == '+') {
+      push_text(lx, TK_PLUSPLUS, "++", 2); advance(lx); advance(lx); continue;
+    }
+    if (c == '-' && n == '-') {
+      push_text(lx, TK_MINUSMINUS, "--", 2); advance(lx); advance(lx); continue;
+    }
     if (c == '+' && n == '=') {
       push_text(lx, TK_PLUSEQ, "+=", 2); advance(lx); advance(lx); continue;
     }
@@ -336,6 +342,7 @@ int lex(Lexer *lx, const char *src) {
       case '}': kind = TK_RBRACE; if (lx->paren > 0) lx->paren--; break;
       case ',': kind = TK_COMMA; break;
       case ':': kind = TK_COLON; break;
+      case ';': kind = TK_SEMICOLON; break;
       case '.': kind = TK_DOT; break;
       case '&': kind = TK_AMP; break;
       case '|': kind = TK_PIPE; break;

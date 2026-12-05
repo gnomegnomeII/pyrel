@@ -148,6 +148,18 @@ method bodies. `new` before a call is ignored, so `new Box(7)` is the same as
 enum or function declaration and carry no runtime meaning. There is no access
 control, static storage or type checking behind them.
 
+C-style loops are accepted as sugar:
+
+```python
+total = 0
+for (i = 0; i < 5; i++):
+    total += i
+```
+
+The parser rewrites that into an initial assignment followed by a `while` loop
+with the step statement appended to the body. Postfix `++` and `--` become
+`+= 1` and `-= 1` on the target. Both forms work on all three backends.
+
 ## Collections
 
 ```python

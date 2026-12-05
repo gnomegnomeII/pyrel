@@ -125,7 +125,8 @@ typedef enum {
   S_CONTINUE,
   S_PASS,
   S_CLASS,
-  S_IMPORT
+  S_IMPORT,
+  S_BLOCK
 } StmtKind;
 
 typedef struct Stmt Stmt;
@@ -217,6 +218,7 @@ struct Stmt {
     DefData def;
     ClassData cls;
     ImportData import;
+    Block *block;
   } as;
 };
 

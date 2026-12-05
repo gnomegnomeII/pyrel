@@ -394,6 +394,9 @@ static void compile_block(Chunk *c, Block *b) {
         emit(c, VOP_POP, 0);
         break;
       }
+      case S_BLOCK:
+        compile_block(c, s->as.block);
+        break;
       case S_RETURN:
         if (s->as.expr) compile_expr(c, s->as.expr);
         else emit(c, VOP_NONE, 0);

@@ -708,6 +708,11 @@ conveniences, not a type system.</p>
 b = new Box(7)
 print(b.value)</code></pre>
 
+<p>C-style loops are sugar too. <code>for (i = 0; i &lt; 5; i++):</code> becomes an initial
+assignment plus a <code>while</code> loop with the step appended to the body. Postfix
+<code>++</code> and <code>--</code> become <code>+= 1</code> and <code>-= 1</code>. No new
+opcode is involved, so both work on every backend.</p>
+
 <h2>Structs</h2>
 
 <p>A <code>struct</code> lists its fields once. The parser turns it into an ordinary class with

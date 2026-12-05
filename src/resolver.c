@@ -167,6 +167,9 @@ static void resolve_stmt(Resolver *r, Stmt *s) {
         if (m->kind == S_DEF) resolve_stmt(r, m);
       }
       break;
+    case S_BLOCK:
+      resolve_block(r, s->as.block);
+      break;
     case S_RETURN:
       resolve_expr(r, s->as.expr);
       break;
