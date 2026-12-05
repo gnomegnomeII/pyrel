@@ -96,6 +96,34 @@ attribute assignment. There is no inheritance. Lambdas are first-class too,
 but they do not capture enclosing function locals: a free name resolves to a
 global, not to the local of the function that created the lambda.
 
+## Structs and enums
+
+```python
+struct Point:
+    x
+    y
+
+p = Point(3, 4)
+p.x = 9
+print(p.x)
+
+enum Outcome:
+    Ok
+    Err
+
+r = Outcome("Ok", 42)
+print(r.has("Ok"))
+print(r.has("Err"))
+print(r.value)
+```
+
+A `struct` lists fields once; the parser generates a class with an `__init__`
+that assigns each field from a same-named argument. An `enum` declares tag
+names; the generated constructor takes a tag and a payload, asserts the tag is
+one of the declared names, and stores it in `tag` with the payload in `value`.
+`has(tag)` checks the tag. Both are syntax over the existing class model, so
+they behave the same on the interpreter, VM and native backends.
+
 ## Collections
 
 ```python

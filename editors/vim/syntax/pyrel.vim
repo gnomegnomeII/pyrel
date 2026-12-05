@@ -25,6 +25,7 @@ syn region pyrelString matchgroup=pyrelQuotes
 
 " Reserved words from lexer.c.
 syn keyword pyrelStatement as assert break continue lambda pass return
+syn keyword pyrelStatement struct enum nextgroup=pyrelDefName skipwhite
 syn keyword pyrelStatement def class nextgroup=pyrelDefName skipwhite
 syn keyword pyrelConditional if elif else
 syn keyword pyrelRepeat for while in

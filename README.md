@@ -80,6 +80,13 @@ there. `stdlib/` ships `strings.pyl`, `lists.pyl`, `stats.pyl` and
 `tensrflow.pyl`, a teaching-scale tensor library. Set `PYREL_PATH` to add more
 module directories.
 
+Composite data has syntax over that object model: `struct Name:` followed by
+one field name per line generates a class with a positional constructor, and
+`enum Name:` followed by variant names generates a tagged value with a
+constructor `Name(tag, value)`, a checked `tag` and a `has(tag)` method. Lists
+are the dynamic arrays and dicts are the hash maps; both already work on all
+three backends. `tests/composites.pyl` exercises all four.
+
 Strings are UTF-8, not ASCII byte arrays. `utf8_len`, `utf8_at` and
 `utf8_slice` count code points; `utf8_valid` checks a sequence;
 `utf8_byte_len` counts raw bytes; `ord` and `chr` convert single code points;

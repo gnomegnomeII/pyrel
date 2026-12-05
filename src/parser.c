@@ -397,6 +397,164 @@ static Stmt *parse_class(Parser *p) {
   return s;
 }
 
+static Expr *synthetic_var(Parser *p, const char *name, int line, int col) {
+  Expr *e = expr_new(p->arena, EX_VAR, line, col);
+  e->as.s = xstrdup(name);
+  return e;
+}
+
+static Expr *synthetic_attr(Parser *p, const char *base, const char *name, int line, int col) {
+  Expr *e = expr_new(p->arena, EX_ATTR, line, col);
+  e->as.attr.base = synthetic_var(p, base, line, col);
+  e->as.attr.name = xstrdup(name);
+  return e;
+}
+
+static Stmt *parse_struct(Parser *p) {
+  Token *kw = expect(p, TK_STRUCT);
+  Token *name = expect(p, TK_IDENT);
+  Block *fields = parse_block(p);
+
+  int n = fields->n;
+  char **names = arena_alloc(p->arena, sizeof(char *) * (size_t)(n + 1));
+  for (int i = 0; i < n; i++) {
+    Stmt *s = fields->items[i];
+    if (s->kind != S_EXPR || s->as.expr->kind != EX_VAR)
+      fail(p, NULL, "struct fields must be plain names");
+    names[i] = s->as.expr->as.s;
+  }
+  names[n] = NULL;
+
+  char **params = arena_alloc(p->arena, sizeof(char *) * (size_t)(n + 1));
+  params[0] = xstrdup("self");
+  for (int i = 0; i < n; i++) params[i + 1] = names[i];
+
+  Block *init_body = block_new(p->arena);
+  for (int i = 0; i < n; i++) {
+    Expr *base = expr_new(p->arena, EX_VAR, kw->line, kw->col);
+    base->as.s = xstrdup("self");
+    Expr *value = expr_new(p->arena, EX_VAR, kw->line, kw->col);
+    value->as.s = names[i];
+    Stmt *set = stmt_new(p->arena, S_SETATTR, kw->line, kw->col);
+    set->as.setattr.base = base;
+    set->as.setattr.name = names[i];
+    set->as.setattr.value = value;
+    block_add(init_body, set);
+  }
+
+  Stmt *init = stmt_new(p->arena, S_DEF, kw->line, kw->col);
+  init->as.def.name = xstrdup("__init__");
+  init->as.def.params = params;
+  init->as.def.nparams = n + 1;
+  init->as.def.body = init_body;
+  init->as.def.fn_id = p->next_fn_id++;
+  init->as.def.nslots = n + 1;
+
+  Block *body = block_new(p->arena);
+  block_add(body, init);
+  Stmt *cls = stmt_new(p->arena, S_CLASS, kw->line, kw->col);
+  cls->as.cls.name = xstrdup(name->text);
+  cls->as.cls.body = body;
+  return cls;
+}
+
+static Stmt *parse_enum(Parser *p) {
+  Token *kw = expect(p, TK_ENUM);
+  Token *name = expect(p, TK_IDENT);
+  Block *variants = parse_block(p);
+
+  int n = variants->n;
+  char **names = arena_alloc(p->arena, sizeof(char *) * (size_t)(n + 1));
+  for (int i = 0; i < n; i++) {
+    Stmt *s = variants->items[i];
+    if (s->kind != S_EXPR || s->as.expr->kind != EX_VAR)
+      fail(p, NULL, "enum variants must be plain names");
+    names[i] = s->as.expr->as.s;
+  }
+  names[n] = NULL;
+
+  char **init_params = arena_alloc(p->arena, sizeof(char *) * 3);
+  init_params[0] = xstrdup("self");
+  init_params[1] = xstrdup("tag");
+  init_params[2] = xstrdup("value");
+  Block *init_body = block_new(p->arena);
+  for (int i = 0; i < 2; i++) {
+    const char *field = i ? "value" : "tag";
+    Stmt *set = stmt_new(p->arena, S_SETATTR, kw->line, kw->col);
+    set->as.setattr.base = synthetic_var(p, "self", kw->line, kw->col);
+    set->as.setattr.name = xstrdup(field);
+    set->as.setattr.value = synthetic_var(p, field, kw->line, kw->col);
+    block_add(init_body, set);
+  }
+
+  Expr *valid = NULL;
+  for (int i = 0; i < n; i++) {
+    Expr *left = synthetic_var(p, "tag", kw->line, kw->col);
+    Expr *right = expr_new(p->arena, EX_STR, kw->line, kw->col);
+    right->as.s = names[i];
+    Expr *cmp = expr_new(p->arena, EX_BIN, kw->line, kw->col);
+    cmp->as.bin.op = OP_EQ;
+    cmp->as.bin.left = left;
+    cmp->as.bin.right = right;
+    if (!valid) {
+      valid = cmp;
+    } else {
+      Expr *or_expr = expr_new(p->arena, EX_BIN, kw->line, kw->col);
+      or_expr->as.bin.op = OP_OR;
+      or_expr->as.bin.left = valid;
+      or_expr->as.bin.right = cmp;
+      valid = or_expr;
+    }
+  }
+  if (valid) {
+    Expr **args = arena_alloc(p->arena, sizeof(Expr *));
+    args[0] = valid;
+    Expr *call = expr_new(p->arena, EX_CALL, kw->line, kw->col);
+    call->as.call.callee = synthetic_var(p, "assert", kw->line, kw->col);
+    call->as.call.args = args;
+    call->as.call.argc = 1;
+    Stmt *check = stmt_new(p->arena, S_EXPR, kw->line, kw->col);
+    check->as.expr = call;
+    block_add(init_body, check);
+  }
+
+  Stmt *init = stmt_new(p->arena, S_DEF, kw->line, kw->col);
+  init->as.def.name = xstrdup("__init__");
+  init->as.def.params = init_params;
+  init->as.def.nparams = 3;
+  init->as.def.body = init_body;
+  init->as.def.fn_id = p->next_fn_id++;
+  init->as.def.nslots = 3;
+
+  Expr *cond = expr_new(p->arena, EX_BIN, kw->line, kw->col);
+  cond->as.bin.op = OP_EQ;
+  cond->as.bin.left = synthetic_attr(p, "self", "tag", kw->line, kw->col);
+  cond->as.bin.right = synthetic_var(p, "tag", kw->line, kw->col);
+
+  char **has_params = arena_alloc(p->arena, sizeof(char *) * 2);
+  has_params[0] = xstrdup("self");
+  has_params[1] = xstrdup("tag");
+  Block *has_body = block_new(p->arena);
+  Stmt *ret = stmt_new(p->arena, S_RETURN, kw->line, kw->col);
+  ret->as.expr = cond ? cond : synthetic_var(p, "tag", kw->line, kw->col);
+  block_add(has_body, ret);
+  Stmt *has = stmt_new(p->arena, S_DEF, kw->line, kw->col);
+  has->as.def.name = xstrdup("has");
+  has->as.def.params = has_params;
+  has->as.def.nparams = 2;
+  has->as.def.body = has_body;
+  has->as.def.fn_id = p->next_fn_id++;
+  has->as.def.nslots = 2;
+
+  Block *body = block_new(p->arena);
+  block_add(body, init);
+  block_add(body, has);
+  Stmt *cls = stmt_new(p->arena, S_CLASS, kw->line, kw->col);
+  cls->as.cls.name = xstrdup(name->text);
+  cls->as.cls.body = body;
+  return cls;
+}
+
 static Stmt *parse_if(Parser *p) {
   Token *kw = expect(p, TK_IF);
   Expr *cond = parse_expr(p, 0);
@@ -609,6 +767,8 @@ static Stmt *parse_stmt(Parser *p) {
   switch (peek(p)) {
     case TK_DEF: return parse_def(p);
     case TK_CLASS: return parse_class(p);
+    case TK_STRUCT: return parse_struct(p);
+    case TK_ENUM: return parse_enum(p);
     case TK_IF: return parse_if(p);
     case TK_WHILE: return parse_while(p);
     case TK_FOR: return parse_for(p);

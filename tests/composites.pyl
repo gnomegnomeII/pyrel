@@ -1,0 +1,33 @@
+struct Point:
+    x
+    y
+
+enum Outcome:
+    Ok
+    Err
+
+p = Point(3, 4)
+assert(p.x == 3)
+assert(p.y == 4)
+p.x = 9
+assert(p.x == 9)
+
+r = Outcome("Ok", 42)
+assert(r.has("Ok"))
+assert(not r.has("Err"))
+assert(r.tag == "Ok")
+assert(r.value == 42)
+e = Outcome("Err", "boom")
+assert(e.has("Err"))
+assert(e.value == "boom")
+
+xs = [1, 2]
+xs.append(3)
+assert(xs[2] == 3)
+xs.pop()
+assert(len(xs) == 2)
+
+d = {"a": 1}
+d["b"] = 2
+assert(d["a"] + d["b"] == 3)
+assert("a" in d)

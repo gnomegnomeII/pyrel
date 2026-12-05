@@ -20,7 +20,8 @@ static const Keyword keywords[] = {
   {"return", TK_RETURN}, {"break", TK_BREAK}, {"continue", TK_CONTINUE},
   {"and", TK_AND}, {"or", TK_OR}, {"not", TK_NOT}, {"True", TK_TRUE},
   {"False", TK_FALSE}, {"None", TK_NONE}, {"import", TK_IMPORT},
-  {"from", TK_FROM}, {"as", TK_AS}, {"lambda", TK_LAMBDA}, {"pass", TK_PASS}
+  {"from", TK_FROM}, {"as", TK_AS}, {"lambda", TK_LAMBDA}, {"pass", TK_PASS},
+  {"struct", TK_STRUCT}, {"enum", TK_ENUM}
 };
 
 const char *token_name(TokenKind kind) {

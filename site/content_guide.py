@@ -672,7 +672,9 @@ PAGES["objects.html"] = page(
     "Objects",
     """
 <p>Pyrel has one object model: classes with methods, no inheritance, and instances that are
-attribute bags. It is deliberately the smallest thing that supports the style.</p>
+attribute bags. <code>struct</code> and <code>enum</code> are syntax over that same model rather
+than a second runtime type system. Lists are the dynamic arrays and dicts are the hash maps;
+both are documented in <a href="collections.html">Collections</a>.</p>
 
 <h2>Classes</h2>
 
@@ -690,6 +692,37 @@ print(p.sum())</code></pre>
 <p><code>__init__</code> is called by the constructor. There is no <code>__str__</code>,
 no operator overloading, and no property machinery: a method is a function that takes
 <code>self</code> and an attribute is a slot in a hash map.</p>
+
+<h2>Structs</h2>
+
+<p>A <code>struct</code> lists its fields once. The parser turns it into an ordinary class with
+a generated <code>__init__</code> that assigns each field from a same-named argument. Nothing
+new is added to the runtime, so structs work on all three backends.</p>
+
+<pre><code>struct Point:
+    x
+    y
+
+p = Point(3, 4)
+p.x = 9
+print(p.x)</code></pre>
+
+<h2>Enums as tagged values</h2>
+
+<p>An <code>enum</code> declares its variants. The generated constructor takes a tag and a
+payload: <code>Outcome("Ok", 42)</code>. It asserts that the tag is one of the declared names,
+stores <code>tag</code> and <code>value</code>, and provides <code>has(tag)</code> for a simple
+check. This is a tagged union without pattern syntax — branch on <code>tag</code> or
+<code>has</code>, then read <code>value</code>.</p>
+
+<pre><code>enum Outcome:
+    Ok
+    Err
+
+r = Outcome("Ok", 42)
+print(r.has("Ok"))
+print(r.has("Err"))
+print(r.value)</code></pre>
 
 <h2>No inheritance</h2>
 

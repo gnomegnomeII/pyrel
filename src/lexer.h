@@ -56,6 +56,8 @@ typedef enum {
   TK_AS,
   TK_LAMBDA,
   TK_PASS,
+  TK_STRUCT,
+  TK_ENUM,
   TK_PLUSEQ,
   TK_MINUSEQ,
   TK_STAREQ,
