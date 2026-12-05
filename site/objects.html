@@ -87,6 +87,14 @@ assignment plus a <code>while</code> loop with the step appended to the body. Po
 <code>++</code> and <code>--</code> become <code>+= 1</code> and <code>-= 1</code>. No new
 opcode is involved, so both work on every backend.</p>
 
+<h2>Coming from Python</h2>
+
+<p>Annotations are ignored, so Python-style signatures parse as ordinary definitions.
+Tuple unpacking, chained comparisons, <code>not in</code>, <code>bool()</code> and
+<code>//=</code>, <code>%=</code>, <code>**=</code> are accepted. A ternary expression
+rewrites to <code>select(c, a, b)</code>, which evaluates both branches eagerly — if the
+branches have side effects, rewrite them by hand.</p>
+
 <h2>Structs</h2>
 
 <p>A <code>struct</code> lists its fields once. The parser turns it into an ordinary class with

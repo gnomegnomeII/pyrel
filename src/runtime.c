@@ -1187,6 +1187,16 @@ static Value bi_str(int argc, Value *args) {
   return v;
 }
 
+static Value bi_select(int argc, Value *args) {
+  if (argc != 3) rt_fatal("select() takes a condition and two values");
+  return rt_truthy(args[0]) ? args[1] : args[2];
+}
+
+static Value bi_bool(int argc, Value *args) {
+  if (argc != 1) rt_fatal("bool() takes exactly one argument");
+  return rt_truthy(args[0]) ? PYREL_TRUE : PYREL_FALSE;
+}
+
 static Value bi_int(int argc, Value *args) {
   if (argc != 1) rt_fatal("int() takes exactly one argument");
   if (V_IS_INT(args[0])) return args[0];
@@ -2484,6 +2494,8 @@ void rt_install_builtins(void) {
   rt_global_set("str", rt_builtin("str", bi_str));
   rt_global_set("int", rt_builtin("int", bi_int));
   rt_global_set("float", rt_builtin("float", bi_float));
+  rt_global_set("bool", rt_builtin("bool", bi_bool));
+  rt_global_set("select", rt_builtin("select", bi_select));
   rt_global_set("type", rt_builtin("type", bi_type));
   rt_global_set("abs", rt_builtin("abs", bi_abs));
   rt_global_set("min", rt_builtin("min", bi_min));

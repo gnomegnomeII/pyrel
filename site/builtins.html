@@ -59,6 +59,10 @@ than returning a sentinel.</div>
 <h2 id="core">Core</h2>
 <p>Output, conversion, iteration and the list-level helpers.</p>
 <div data-group="core">
+<div class="fn" data-fn="bool"><div class="sig">bool<span class="args">(value)</span></div><p>Returns the truth value of any Pyrel value. Empty strings, lists, dicts, zero and <code>None</code> are false.</p><div class="ex">print(bool(0), bool([1]))
+<span class="out">False True</span></div></div>
+<div class="fn" data-fn="select"><div class="sig">select<span class="args">(condition, when_true, when_false)</span></div><p>Used by the <code>a if c else b</code> rewrite. Both value arguments are evaluated before the condition is chosen.</p><div class="ex">print(select(True, 1, 2))
+<span class="out">1</span></div></div>
 <div class="fn" data-fn="super"><div class="sig">super<span class="args">(instance, name)</span></div><p>Returns a bound method from the instance's base class. Call the result with parentheses. A missing attribute is a named error.</p><div class="ex">super(this, "speak")()</div></div>
 <div class="fn" data-fn="isinstance"><div class="sig">isinstance<span class="args">(value, class)</span></div><p>Walks the instance's class chain and returns whether the value is an instance of the given class or one of its bases.</p><div class="ex">print(isinstance(d, Animal))
 <span class="out">True</span></div></div>

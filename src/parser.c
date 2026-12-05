@@ -104,6 +104,60 @@ static BinOp bin_op(TokenKind k) {
 }
 
 static Expr *parse_expr(Parser *p, int min_prec);
+static Expr *synthetic_var(Parser *p, const char *name, int line, int col);
+
+static Expr *clone_expr(Parser *p, Expr *e) {
+  Expr *c = arena_alloc(p->arena, sizeof(*e));
+  memcpy(c, e, sizeof(*e));
+  switch (e->kind) {
+    case EX_BIN:
+      c->as.bin.left = clone_expr(p, e->as.bin.left);
+      c->as.bin.right = clone_expr(p, e->as.bin.right);
+      break;
+    case EX_UN:
+      c->as.un.value = clone_expr(p, e->as.un.value);
+      break;
+    case EX_CALL: {
+      Expr **args = arena_alloc(p->arena, sizeof(Expr *) * (size_t)(e->as.call.argc ? e->as.call.argc : 1));
+      for (int i = 0; i < e->as.call.argc; i++) args[i] = clone_expr(p, e->as.call.args[i]);
+      c->as.call.callee = clone_expr(p, e->as.call.callee);
+      c->as.call.args = args;
+      break;
+    }
+    case EX_INDEX:
+      c->as.index.base = clone_expr(p, e->as.index.base);
+      c->as.index.index = clone_expr(p, e->as.index.index);
+      break;
+    case EX_LIST: {
+      Expr **items = arena_alloc(p->arena, sizeof(Expr *) * (size_t)(e->as.list.n ? e->as.list.n : 1));
+      for (int i = 0; i < e->as.list.n; i++) items[i] = clone_expr(p, e->as.list.items[i]);
+      c->as.list.items = items;
+      break;
+    }
+    case EX_LAMBDA:
+      c->as.lambda.body = clone_expr(p, e->as.lambda.body);
+      break;
+    case EX_SLICE:
+      c->as.slice.base = clone_expr(p, e->as.slice.base);
+      if (e->as.slice.start) c->as.slice.start = clone_expr(p, e->as.slice.start);
+      if (e->as.slice.end) c->as.slice.end = clone_expr(p, e->as.slice.end);
+      break;
+    case EX_DICT: {
+      Expr **keys = arena_alloc(p->arena, sizeof(Expr *) * (size_t)(e->as.dict.n ? e->as.dict.n : 1));
+      Expr **vals = arena_alloc(p->arena, sizeof(Expr *) * (size_t)(e->as.dict.n ? e->as.dict.n : 1));
+      for (int i = 0; i < e->as.dict.n; i++) {
+        keys[i] = clone_expr(p, e->as.dict.keys[i]);
+        vals[i] = clone_expr(p, e->as.dict.values[i]);
+      }
+      c->as.dict.keys = keys;
+      c->as.dict.values = vals;
+      break;
+    }
+    default:
+      break;
+  }
+  return c;
+}
 
 static Expr *parse_postfix(Parser *p, Expr *base) {
   for (;;) {
@@ -321,10 +375,45 @@ static Expr *parse_prefix(Parser *p) {
   return parse_postfix(p, e);
 }
 
+static int is_compare(TokenKind k) {
+  return k == TK_EQEQ || k == TK_NE || k == TK_LT || k == TK_LE ||
+         k == TK_GT || k == TK_GE || k == TK_IN;
+}
+
 static Expr *parse_expr(Parser *p, int min_prec) {
   if (++p->depth > 1000) fail(p, cur(p), "expression nested too deeply");
   Expr *left = parse_prefix(p);
   for (;;) {
+    if (peek(p) == TK_IF) {
+      Token *kw = advance(p);
+      Expr *cond = parse_expr(p, 0);
+      expect(p, TK_ELSE);
+      Expr *other = parse_expr(p, 0);
+      Expr **args = arena_alloc(p->arena, sizeof(Expr *) * 3);
+      args[0] = cond;
+      args[1] = left;
+      args[2] = other;
+      Expr *call = expr_new(p->arena, EX_CALL, kw->line, kw->col);
+      call->as.call.callee = synthetic_var(p, "select", kw->line, kw->col);
+      call->as.call.args = args;
+      call->as.call.argc = 3;
+      left = call;
+      continue;
+    }
+    if (peek(p) == TK_NOT && p->toks[p->pos + 1].kind == TK_IN) {
+      Token *nt = advance(p);
+      Token *in = advance(p);
+      Expr *right = parse_expr(p, precedence(in->kind));
+      Expr *contain = expr_new(p->arena, EX_BIN, in->line, in->col);
+      contain->as.bin.op = OP_IN;
+      contain->as.bin.left = left;
+      contain->as.bin.right = right;
+      Expr *node = expr_new(p->arena, EX_UN, nt->line, nt->col);
+      node->as.un.op = UN_NOT;
+      node->as.un.value = contain;
+      left = node;
+      continue;
+    }
     int pr = precedence(peek(p));
     if (pr <= min_prec) break;
     Token *op = advance(p);
@@ -333,6 +422,19 @@ static Expr *parse_expr(Parser *p, int min_prec) {
     node->as.bin.op = bin_op(op->kind);
     node->as.bin.left = left;
     node->as.bin.right = right;
+    if (is_compare(op->kind) && is_compare(peek(p))) {
+      Token *op2 = advance(p);
+      Expr *r2 = parse_expr(p, precedence(op2->kind));
+      Expr *cmp2 = expr_new(p->arena, EX_BIN, op2->line, op2->col);
+      cmp2->as.bin.op = bin_op(op2->kind);
+      cmp2->as.bin.left = clone_expr(p, right);
+      cmp2->as.bin.right = r2;
+      Expr *chain = expr_new(p->arena, EX_BIN, op->line, op->col);
+      chain->as.bin.op = OP_AND;
+      chain->as.bin.left = node;
+      chain->as.bin.right = cmp2;
+      node = chain;
+    }
     left = node;
   }
   p->depth--;
@@ -360,6 +462,20 @@ static Block *parse_block(Parser *p) {
   return b;
 }
 
+static void skip_annotation(Parser *p, TokenKind stop1, TokenKind stop2) {
+  int depth = 0;
+  while (!at(p, TK_EOF)) {
+    TokenKind k = peek(p);
+    if (!depth && (k == stop1 || k == stop2)) return;
+    if (k == TK_LPAREN || k == TK_LBRACK || k == TK_LBRACE) depth++;
+    else if (k == TK_RPAREN || k == TK_RBRACK || k == TK_RBRACE) {
+      if (!depth) return;
+      depth--;
+    }
+    advance(p);
+  }
+}
+
 static Stmt *parse_def(Parser *p) {
   Token *kw = expect(p, TK_DEF);
   Token *name = expect(p, TK_IDENT);
@@ -377,10 +493,13 @@ static Stmt *parse_def(Parser *p) {
         cap *= 2;
       }
       params[nparams++] = xstrdup(pname->text);
+      if (eat(p, TK_COLON)) skip_annotation(p, TK_COMMA, TK_RPAREN);
+      if (eat(p, TK_ASSIGN)) skip_annotation(p, TK_COMMA, TK_RPAREN);
       if (!eat(p, TK_COMMA)) break;
     }
   }
   expect(p, TK_RPAREN);
+  if (eat(p, TK_ARROW)) skip_annotation(p, TK_COLON, TK_EOF);
   Block *body = parse_block(p);
   Stmt *s = stmt_new(p->arena, S_DEF, kw->line, kw->col);
   s->as.def.name = xstrdup(name->text);
@@ -730,7 +849,52 @@ static Expr *clone_target(Parser *p, Expr *e) {
 
 static Stmt *parse_simple(Parser *p) {
   Token *start = cur(p);
+
+  if (peek(p) == TK_IDENT && p->toks[p->pos + 1].kind == TK_COMMA) {
+    char **names = arena_alloc(p->arena, sizeof(char *) * 16);
+    int n = 0;
+    while (peek(p) == TK_IDENT) {
+      names[n++] = xstrdup(advance(p)->text);
+      if (!eat(p, TK_COMMA)) break;
+    }
+    if (n < 2 || !eat(p, TK_ASSIGN)) fail(p, start, "invalid unpacking target");
+    Expr *rhs = parse_expr(p, 0);
+    Block *b = block_new(p->arena);
+    for (int i = 0; i < n; i++) {
+      Expr *idx = expr_new(p->arena, EX_INT, start->line, start->col);
+      idx->as.i = i;
+      Expr *get = expr_new(p->arena, EX_INDEX, start->line, start->col);
+      get->as.index.base = clone_expr(p, rhs);
+      get->as.index.index = idx;
+      Stmt *s = stmt_new(p->arena, S_ASSIGN, start->line, start->col);
+      s->as.assign.name = names[i];
+      s->as.assign.value = get;
+      s->as.assign.slot = -1;
+      s->as.assign.cell = -1;
+      block_add(b, s);
+    }
+    Stmt *out = stmt_new(p->arena, S_BLOCK, start->line, start->col);
+    out->as.block = b;
+    return out;
+  }
+
   Expr *e = parse_expr(p, 0);
+
+  if (peek(p) == TK_COLON && e->kind == EX_VAR) {
+    advance(p);
+    skip_annotation(p, TK_ASSIGN, TK_NEWLINE);
+    if (!at(p, TK_ASSIGN)) skip_annotation(p, TK_DEDENT, TK_EOF);
+    if (eat(p, TK_ASSIGN)) {
+      Expr *value = parse_expr(p, 0);
+      Stmt *s = stmt_new(p->arena, S_ASSIGN, start->line, start->col);
+      s->as.assign.name = xstrdup(e->as.s);
+      s->as.assign.value = value;
+      s->as.assign.slot = -1;
+      s->as.assign.cell = -1;
+      return s;
+    }
+    return stmt_new(p->arena, S_PASS, start->line, start->col);
+  }
   BinOp cop = OP_ADD;
   int compound = 1;
   int increment = 0;
@@ -739,6 +903,9 @@ static Stmt *parse_simple(Parser *p) {
     case TK_MINUSEQ: cop = OP_SUB; break;
     case TK_STAREQ: cop = OP_MUL; break;
     case TK_SLASHEQ: cop = OP_DIV; break;
+    case TK_FLOOREQ: cop = OP_FLOORDIV; break;
+    case TK_MODEQ: cop = OP_MOD; break;
+    case TK_POWEREQ: cop = OP_POW; break;
     case TK_PLUSPLUS: cop = OP_ADD; increment = 1; break;
     case TK_MINUSMINUS: cop = OP_SUB; increment = 1; break;
     default: compound = 0; break;

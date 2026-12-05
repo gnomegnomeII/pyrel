@@ -97,6 +97,13 @@ initial assignment plus a `while` loop, and `i++` / `i--` become compound
 assignments. No new opcode is involved, so both work on every backend;
 `tests/java_control.pyl` covers them.
 
+Python files are easier to bring over: type hints on parameters and variables
+are ignored, `->` return hints are ignored, tuple unpacking, chained
+comparisons, `not in`, `bool()`, `//=`, `%=`, `**=` and `a if c else b` are
+accepted. The ternary form rewrites to `select(c, a, b)`, which evaluates both
+values eagerly, so branch side effects are a migration caveat. See
+`tests/python_compat.pyl`.
+
 Strings are UTF-8, not ASCII byte arrays. `utf8_len`, `utf8_at` and
 `utf8_slice` count code points; `utf8_valid` checks a sequence;
 `utf8_byte_len` counts raw bytes; `ord` and `chr` convert single code points;

@@ -61,7 +61,7 @@ syn keyword pyrelBuiltin path_isdir path_join
 syn keyword pyrelBuiltin http_get http_post http_request http_server urlencode
 syn keyword pyrelBuiltin ffi_open ffi_libc ffi_sym ffi_call ffi_call64
 syn keyword pyrelBuiltin ok err is_ok is_err unwrap unwrap_err
-syn keyword pyrelBuiltin super isinstance
+syn keyword pyrelBuiltin super isinstance bool select
 syn keyword pyrelBuiltin __import__ __import_star__ delete get keys values lower upper strip for_each
 
 " Numbers: hex first, then floats, then plain integers.

@@ -29,6 +29,14 @@ def group(anchor, title, note, entries):
 
 
 core = [
+    fn("bool", "bool(value)",
+       "Returns the truth value of any Pyrel value. Empty strings, lists, dicts, zero and "
+       "<code>None</code> are false.",
+       'print(bool(0), bool([1]))\n<span class="out">False True</span>'),
+    fn("select", "select(condition, when_true, when_false)",
+       "Used by the <code>a if c else b</code> rewrite. Both value arguments are evaluated "
+       "before the condition is chosen.",
+       'print(select(True, 1, 2))\n<span class="out">1</span>'),
     fn("super", "super(instance, name)",
        "Returns a bound method from the instance's base class. Call the result with parentheses. "
        "A missing attribute is a named error.",

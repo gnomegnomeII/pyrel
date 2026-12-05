@@ -293,6 +293,9 @@ int lex(Lexer *lx, const char *src) {
     if (c == '>' && n == '=') {
       push_text(lx, TK_GE, ">=", 2); advance(lx); advance(lx); continue;
     }
+    if (c == '-' && n == '>') {
+      push_text(lx, TK_ARROW, "->", 2); advance(lx); advance(lx); continue;
+    }
     if (c == '+' && n == '+') {
       push_text(lx, TK_PLUSPLUS, "++", 2); advance(lx); advance(lx); continue;
     }
@@ -310,6 +313,15 @@ int lex(Lexer *lx, const char *src) {
     }
     if (c == '/' && n == '=') {
       push_text(lx, TK_SLASHEQ, "/=", 2); advance(lx); advance(lx); continue;
+    }
+    if (c == '*' && n == '*' && peek_at(lx, 2) == '=') {
+      push_text(lx, TK_POWEREQ, "**=", 3); advance(lx); advance(lx); advance(lx); continue;
+    }
+    if (c == '/' && n == '/' && peek_at(lx, 2) == '=') {
+      push_text(lx, TK_FLOOREQ, "//=", 3); advance(lx); advance(lx); advance(lx); continue;
+    }
+    if (c == '%' && n == '=') {
+      push_text(lx, TK_MODEQ, "%=", 2); advance(lx); advance(lx); continue;
     }
     if (c == '*' && n == '*') {
       push_text(lx, TK_POWER, "**", 2); advance(lx); advance(lx); continue;

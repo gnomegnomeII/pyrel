@@ -97,6 +97,22 @@ walks that chain. Lambdas are first-class too,
 but they do not capture enclosing function locals: a free name resolves to a
 global, not to the local of the function that created the lambda.
 
+## Coming from Python
+
+Pyrel accepts several Python forms as syntax sugar so existing code needs fewer
+edits:
+
+- `def f(x: int, y: str = "a") -> int:` — annotations and defaults are ignored.
+- `x: int = 1` — a variable annotation is ignored, leaving the assignment.
+- `a, b = values` — rewritten to two indexed assignments.
+- `a < b < c` — rewritten to `(a < b) and (b < c)`.
+- `x not in xs` — rewritten to `not (x in xs)`.
+- `bool(value)`, and the compound operators `//=`, `%=` and `**=`.
+- `a if cond else b` — rewritten to `select(cond, a, b)`.
+
+`select` is an ordinary builtin, so both branches are evaluated before it
+chooses. If a branch has side effects, rewrite the expression by hand.
+
 ## Structs and enums
 
 ```python
