@@ -134,14 +134,13 @@ whose real prototype disagrees with the arguments is still a C function, so
 the FFI is an explicit escape hatch rather than a safe wrapper.
 
 The Python resemblance stops at a few places worth knowing before you write a
-lot of code. There is single inheritance by naming a base class — no multiple
-inheritance — and no tuple unpacking, no ternary operator,
-no chained comparisons, no `not in`, no `bool()`, and no `//=`, `%=` or `**=`.
-Ranges are not subscriptable. Dicts are not iterable and come back in hash
-order. User functions are arity-checked on all three backends. Lambdas do not close over
-enclosing function locals; free names resolve to globals. Integers hold 60
-bits of payload, floats print with `%g` (six significant digits), and `hex`
-formats the unsigned 64-bit value. See `docs/language.md` for the full list.
+lot of code. A class may name up to eight bases and lookup walks them left to
+right. Tuple unpacking, chained comparisons, `not in`, `bool()`, the ternary
+form and `//=`, `%=` and `**=` are accepted as migration sugar. Ranges are not
+subscriptable. Dicts are not iterable and come back in hash order. User
+functions are arity-checked on all three backends. Integers hold 60 bits of
+payload, floats print with `%g` (six significant digits), and `hex` formats the
+unsigned 64-bit value. See `docs/language.md` for the full list.
 
 ## Three backends, one front end
 

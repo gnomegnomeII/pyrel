@@ -373,47 +373,79 @@ Value rt_builtin(const char *name, BuiltinFn fn) {
   return (Value)(uintptr_t)o;
 }
 
-static ClassObj *class_base(ClassObj *c) {
-  if (!c) return NULL;
-  if (!c->base && c->base_name) {
-    Value v = rt_global_get(c->base_name);
+#define PYREL_BASE_MAX 8
+#define PYREL_CLASS_VISIT_MAX 64
+
+static ClassObj *class_base_at(ClassObj *c, int i) {
+  if (!c->bases[i] && c->base_names[i]) {
+    Value v = rt_global_get(c->base_names[i]);
     Obj *bo = V_IS_OBJ(v) ? rt_check_obj(v, "class base") : NULL;
     if (!bo || bo->type != OBJ_CLASS)
-      rt_fatal("undefined base class '%s'", c->base_name);
+      rt_fatal("undefined base class '%s'", c->base_names[i]);
     if ((ClassObj *)bo == c) rt_fatal("class '%s' cannot inherit from itself", c->name);
-    c->base = (ClassObj *)bo;
+    c->bases[i] = (ClassObj *)bo;
   }
-  return c->base;
+  return c->bases[i];
 }
 
-static Value *class_find(ClassObj *c, const char *name) {
-  for (; c; c = class_base(c)) {
-    Value *v = map_find(&c->attrs, name);
+static Value *class_find_visited(ClassObj *c, const char *name, ClassObj **seen, int depth) {
+  if (!c || depth >= PYREL_CLASS_VISIT_MAX) return NULL;
+  for (int i = 0; i < depth; i++) if (seen[i] == c) return NULL;
+  seen[depth++] = c;
+  Value *v = map_find(&c->attrs, name);
+  if (v) return v;
+  for (int i = 0; i < c->nbases; i++) {
+    v = class_find_visited(class_base_at(c, i), name, seen, depth);
     if (v) return v;
   }
   return NULL;
 }
 
+static Value *class_find(ClassObj *c, const char *name) {
+  ClassObj *seen[PYREL_CLASS_VISIT_MAX];
+  return class_find_visited(c, name, seen, 0);
+}
+
+static int class_is_visited(ClassObj *c, ClassObj *target, ClassObj **seen, int depth) {
+  if (!c || depth >= PYREL_CLASS_VISIT_MAX) return 0;
+  for (int i = 0; i < depth; i++) if (seen[i] == c) return 0;
+  seen[depth++] = c;
+  if (c == target) return 1;
+  for (int i = 0; i < c->nbases; i++)
+    if (class_is_visited(class_base_at(c, i), target, seen, depth)) return 1;
+  return 0;
+}
+
 Value rt_class(const char *name) {
   ClassObj *o = (ClassObj *)alloc_obj(sizeof(*o), OBJ_CLASS);
   o->name = pyrel_strdup(name);
-  o->base = NULL;
-  o->base_name = NULL;
+  o->nbases = 0;
+  for (int i = 0; i < PYREL_BASE_MAX; i++) {
+    o->bases[i] = NULL;
+    o->base_names[i] = NULL;
+  }
   return (Value)(uintptr_t)o;
 }
 
-void rt_class_set_base(Value cls, const char *base_name) {
+void rt_class_add_base(Value cls, const char *base_name) {
   Obj *o = rt_check_obj(cls, "class base");
   if (!o || o->type != OBJ_CLASS) rt_fatal("class base expects a class");
-  ((ClassObj *)o)->base_name = pyrel_strdup(base_name);
+  ClassObj *c = (ClassObj *)o;
+  if (c->nbases >= PYREL_BASE_MAX) rt_fatal("class '%s' has too many bases", c->name);
+  c->base_names[c->nbases++] = pyrel_strdup(base_name);
 }
 
 Value rt_super(Value self, const char *name) {
   Obj *o = rt_check_obj(self, "super");
   if (!o || o->type != OBJ_INSTANCE) rt_fatal("super() expects an instance");
-  ClassObj *base = class_base(((InstanceObj *)o)->cls);
-  Value *v = class_find(base, name);
-  if (!v) rt_fatal("super(): no attribute '%s' on the base class", name);
+  ClassObj *cls = ((InstanceObj *)o)->cls;
+  ClassObj *seen[PYREL_CLASS_VISIT_MAX];
+  Value *v = NULL;
+  for (int i = 0; i < cls->nbases && !v; i++) {
+    ClassObj *base = class_base_at(cls, i);
+    v = class_find_visited(base, name, seen, 0);
+  }
+  if (!v) rt_fatal("super(): no attribute '%s' on a base class", name);
   ObjType t = V_IS_OBJ(*v) ? ((Obj *)(uintptr_t)*v)->type : OBJ_STRING;
   if (t == OBJ_FUNC || t == OBJ_VMFUNC) return rt_method(self, *v);
   return *v;
@@ -425,9 +457,9 @@ Value rt_isinstance(Value obj, Value cls) {
   if (!co || co->type != OBJ_CLASS) rt_fatal("isinstance() expects a class");
   Obj *oo = rt_check_obj(obj, "isinstance");
   if (!oo || oo->type != OBJ_INSTANCE) return PYREL_FALSE;
-  for (ClassObj *c = ((InstanceObj *)oo)->cls; c; c = class_base(c))
-    if (c == (ClassObj *)co) return PYREL_TRUE;
-  return PYREL_FALSE;
+  ClassObj *seen[PYREL_CLASS_VISIT_MAX];
+  return class_is_visited(((InstanceObj *)oo)->cls, (ClassObj *)co, seen, 0)
+         ? PYREL_TRUE : PYREL_FALSE;
 }
 
 Value rt_module(const char *name) {

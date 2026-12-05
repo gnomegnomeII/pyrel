@@ -1,0 +1,17 @@
+class A:
+    def a(this):
+        return "A"
+
+class B:
+    def b(this):
+        return "B"
+
+class C(A, B):
+    def both(this):
+        return this.a() + this.b()
+
+c = C()
+assert(c.both() == "AB")
+assert(isinstance(c, A))
+assert(isinstance(c, B))
+assert(super(c, "a")() == "A")

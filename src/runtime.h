@@ -129,8 +129,9 @@ typedef struct ClassObj {
   Obj h;
   const char *name;
   Map attrs;
-  ClassObj *base;
-  const char *base_name;
+  ClassObj *bases[8];
+  char *base_names[8];
+  int nbases;
 } ClassObj;
 
 typedef struct {
@@ -201,7 +202,7 @@ Value rt_list(Value *items, int n);
 Value rt_func(const char *name, int arity, void *native, void *ast);
 Value rt_builtin(const char *name, BuiltinFn fn);
 Value rt_class(const char *name);
-void rt_class_set_base(Value cls, const char *base_name);
+void rt_class_add_base(Value cls, const char *base_name);
 Value rt_module(const char *name);
 Value rt_dict_pairs(Value *pairs, int n);
 Value rt_vmfunc(const char *name, int arity, void *chunk, int nslots);

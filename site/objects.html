@@ -128,10 +128,10 @@ print(r.value)</code></pre>
 
 <h2>Inheritance</h2>
 
-<p>A class may name a base: <code>class Dog(Animal):</code>. Attribute and method lookup
-walks the instance fields, then each class in the base chain. The base is resolved lazily
-on first use, so declaration order works the way you would expect. There is no multiple
-inheritance and no method overrides with different arities.</p>
+<p>A class may name up to eight bases: <code>class Dog(Animal, Pet):</code>. Attribute and
+method lookup walks the instance fields, then each base left to right and depth first.
+Bases are resolved lazily on first use, so declaration order works the way you would
+expect. There is no C3 linearisation and no method overrides with different arities.</p>
 
 <pre><code>class Animal:
     def __init__(this, name):

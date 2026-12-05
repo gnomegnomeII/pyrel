@@ -290,7 +290,7 @@ deliberately narrow.
 
 These are the differences people hit most often:
 
-- Single inheritance only; no multiple inheritance or mixins.
+- A class may name up to eight bases. Lookup walks them left to right, depth first.
 - No ternary operator and no chained comparisons — write `a < b and b < c`.
 - No `not in`; use `not (x in xs)`.
 - No `bool()` builtin.

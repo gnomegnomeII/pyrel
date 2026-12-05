@@ -514,16 +514,22 @@ static Stmt *parse_def(Parser *p) {
 static Stmt *parse_class(Parser *p) {
   Token *kw = expect(p, TK_CLASS);
   Token *name = expect(p, TK_IDENT);
-  char *base = NULL;
+  char **bases = arena_alloc(p->arena, sizeof(char *) * 8);
+  int nbases = 0;
   if (eat(p, TK_LPAREN)) {
-    Token *base_name = expect(p, TK_IDENT);
-    base = xstrdup(base_name->text);
+    for (;;) {
+      Token *base_name = expect(p, TK_IDENT);
+      if (nbases < 8) bases[nbases++] = xstrdup(base_name->text);
+      else fail(p, base_name, "a class may have at most eight bases");
+      if (!eat(p, TK_COMMA)) break;
+    }
     expect(p, TK_RPAREN);
   }
   Block *body = parse_block(p);
   Stmt *s = stmt_new(p->arena, S_CLASS, kw->line, kw->col);
   s->as.cls.name = xstrdup(name->text);
-  s->as.cls.base = base;
+  s->as.cls.bases = bases;
+  s->as.cls.nbases = nbases;
   s->as.cls.body = body;
   return s;
 }
@@ -585,7 +591,8 @@ static Stmt *parse_struct(Parser *p) {
   block_add(body, init);
   Stmt *cls = stmt_new(p->arena, S_CLASS, kw->line, kw->col);
   cls->as.cls.name = xstrdup(name->text);
-  cls->as.cls.base = NULL;
+  cls->as.cls.bases = NULL;
+  cls->as.cls.nbases = 0;
   cls->as.cls.body = body;
   return cls;
 }
@@ -683,7 +690,8 @@ static Stmt *parse_enum(Parser *p) {
   block_add(body, has);
   Stmt *cls = stmt_new(p->arena, S_CLASS, kw->line, kw->col);
   cls->as.cls.name = xstrdup(name->text);
-  cls->as.cls.base = NULL;
+  cls->as.cls.bases = NULL;
+  cls->as.cls.nbases = 0;
   cls->as.cls.body = body;
   return cls;
 }

@@ -186,7 +186,8 @@ static void assign_name(Stmt *s, Value v, int fbase, Ctx *cx) {
 static void make_class(Stmt *s, int fbase, Ctx *cx) {
   (void)fbase;
   Value cls = rt_class(s->as.cls.name);
-  if (s->as.cls.base) rt_class_set_base(cls, s->as.cls.base);
+  for (int i = 0; i < s->as.cls.nbases; i++)
+    rt_class_add_base(cls, s->as.cls.bases[i]);
   for (int i = 0; i < s->as.cls.body->n; i++) {
     Stmt *m = s->as.cls.body->items[i];
     if (m->kind != S_DEF) continue;
