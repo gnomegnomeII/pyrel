@@ -1,12 +1,15 @@
 #include "json.h"
+#include "safe.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 typedef struct {
   const char *p;
+  int depth;
 } Parser;
 
 static void skip_ws(Parser *ps) {
@@ -65,12 +68,14 @@ static Value parse_value(Parser *ps);
 
 static Value parse_array(Parser *ps) {
   ps->p++;
+  if (++ps->depth > 64) rt_fatal("JSON nesting too deep");
   Value *items = NULL;
   int n = 0;
   int cap = 0;
   skip_ws(ps);
   if (*ps->p == ']') {
     ps->p++;
+    ps->depth--;
     return rt_list(NULL, 0);
   }
   for (;;) {
@@ -93,17 +98,20 @@ static Value parse_array(Parser *ps) {
   }
   Value r = rt_list(items, n);
   free(items);
+  ps->depth--;
   return r;
 }
 
 static Value parse_object(Parser *ps) {
   ps->p++;
+  if (++ps->depth > 64) rt_fatal("JSON nesting too deep");
   Value *pairs = NULL;
   int n = 0;
   int cap = 0;
   skip_ws(ps);
   if (*ps->p == '}') {
     ps->p++;
+    ps->depth--;
     return rt_dict_pairs(NULL, 0);
   }
   for (;;) {
@@ -132,6 +140,7 @@ static Value parse_object(Parser *ps) {
   }
   Value r = rt_dict_pairs(pairs, n / 2);
   free(pairs);
+  ps->depth--;
   return r;
 }
 
@@ -152,7 +161,16 @@ static Value parse_number(Parser *ps) {
     while (*ps->p >= '0' && *ps->p <= '9') ps->p++;
   }
   char *text = xstrndup(start, (size_t)(ps->p - start));
-  Value v = is_float ? rt_float(strtod(text, NULL)) : V_FROM_INT(strtoll(text, NULL, 10));
+  Value v;
+  if (is_float) {
+    v = rt_float(strtod(text, NULL));
+  } else {
+    errno = 0;
+    long long n = strtoll(text, NULL, 10);
+    if (errno == ERANGE || !pyrel_int_fits((int64_t)n))
+      rt_fatal("JSON integer out of range");
+    v = V_FROM_INT(n);
+  }
   free(text);
   return v;
 }
@@ -185,6 +203,7 @@ static Value bi_json_parse(int argc, Value *args) {
   char *text = rt_to_cstr(args[0]);
   Parser ps;
   ps.p = text;
+  ps.depth = 0;
   Value result = parse_value(&ps);
   skip_ws(&ps);
   if (*ps.p) rt_fatal("trailing data after JSON value");

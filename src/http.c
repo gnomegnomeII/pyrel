@@ -1,5 +1,6 @@
 #include "http.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,21 +71,27 @@ static char *read_all(SOCKET s, size_t *out_len) {
   return buf.data;
 }
 
-static char *decode_chunked(const char *src) {
+static char *decode_chunked(const char *src, size_t len) {
   Str out;
   str_init(&out);
   const char *p = src;
+  size_t left = len;
   for (;;) {
-    while (*p == '\r' || *p == '\n') p++;
-    if (!*p) break;
+    while (left && (*p == '\r' || *p == '\n')) { p++; left--; }
+    if (!left) break;
     char *end = NULL;
+    errno = 0;
     long n = strtol(p, &end, 16);
-    if (end == p || n < 0) break;
+    if (end == p || n < 0 || errno == ERANGE) break;
+    size_t used = (size_t)(end - p);
+    if (used > left) break;
     p = end;
-    while (*p == '\r' || *p == '\n') p++;
-    if (n == 0) break;
+    left -= used;
+    while (left && (*p == '\r' || *p == '\n')) { p++; left--; }
+    if (n == 0 || (size_t)n > left) break;
     str_write(&out, p, (size_t)n);
     p += n;
+    left -= (size_t)n;
   }
   return out.data;
 }
@@ -111,7 +118,9 @@ static Value response_from_raw(char *response) {
   free(lower);
   free(head);
 
-  char *decoded = chunked ? decode_chunked(payload) : xstrdup(payload);
+  char *decoded = chunked
+      ? decode_chunked(payload, strlen(response) - (size_t)(payload - response))
+      : xstrdup(payload);
   Value result[2];
   result[0] = V_FROM_INT(status);
   result[1] = rt_string_make(decoded, strlen(decoded));
@@ -120,8 +129,18 @@ static Value response_from_raw(char *response) {
   return rt_list(result, 2);
 }
 
+static int shell_safe(const char *s) {
+  if (!s) return 1;
+  for (const char *p = s; *p; p++) {
+    if (*p == '\n' || *p == '\r' || strchr(";&|$\\`()<>!\"'%^", *p)) return 0;
+  }
+  return 1;
+}
+
 static Value https_call(const char *method, const char *url, const char *body,
                         Value headers) {
+  if (!shell_safe(method) || !shell_safe(url) || !shell_safe(body))
+    rt_fatal("HTTPS arguments contain unsupported characters");
   Str cmd;
   str_init(&cmd);
   str_puts(&cmd, "curl -s -i -X ");
@@ -138,6 +157,7 @@ static Value https_call(const char *method, const char *url, const char *body,
     ListObj *hs = (ListObj *)(uintptr_t)headers;
     for (size_t i = 0; i < hs->len; i++) {
       char *h = rt_to_cstr(hs->items[i]);
+      if (!shell_safe(h)) rt_fatal("HTTPS header contains unsupported characters");
       str_printf(&cmd, "-H \"%s\" ", h);
       free(h);
     }

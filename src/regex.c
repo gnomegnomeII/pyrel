@@ -175,6 +175,7 @@ static int re_match(const char *pattern, const char *text, Span *span) {
 static Value bi_regex_match(int argc, Value *args) {
   if (argc != 2) rt_fatal("regex_match() takes a pattern and a string");
   char *pattern = rt_to_cstr(args[0]);
+  if (strlen(pattern) > 256) rt_fatal("regex pattern too long");
   char *text = rt_to_cstr(args[1]);
   int ok = re_match(pattern, text, NULL);
   free(pattern);
@@ -185,6 +186,7 @@ static Value bi_regex_match(int argc, Value *args) {
 static Value bi_regex_find(int argc, Value *args) {
   if (argc != 2) rt_fatal("regex_find() takes a pattern and a string");
   char *pattern = rt_to_cstr(args[0]);
+  if (strlen(pattern) > 256) rt_fatal("regex pattern too long");
   char *text = rt_to_cstr(args[1]);
   Span span;
   int anchored = pattern[0] == '^';

@@ -640,15 +640,20 @@ Value rt_mul(Value a, Value b) {
     if (x->type == OBJ_LIST && V_IS_INT(b)) {
       ListObj *p = (ListObj *)x;
       int64_t n = V_INT(b);
+      int64_t count64 = 0;
       size_t total = 0;
-      if (n > 0 && pyrel_size_ovf(p->len, (size_t)n, 0, &total))
-        rt_fatal("list repetition is too large");
-      Value *items = xmalloc((total ? total : 1) * sizeof(Value));
+      if (n > 0) {
+        if (pyrel_mul_ovf((int64_t)p->len, n, &count64) ||
+            !pyrel_bytes_fits(count64, sizeof(Value), &total) ||
+            count64 > 2147483647LL)
+          rt_fatal("list repetition is too large");
+      }
+      Value *items = xmalloc(total ? total : sizeof(Value));
       size_t k = 0;
       for (int64_t i = 0; i < n; i++) {
         for (size_t j = 0; j < p->len; j++) items[k++] = p->items[j];
       }
-      return rt_list(items, (int)total);
+      return rt_list(items, (int)count64);
     }
   }
   rt_fatal("unsupported operands for '*'");
@@ -919,7 +924,9 @@ static void write_short_float(Str *s, double d) {
   str_puts(s, buf);
 }
 
-void rt_write_value(Str *s, Value v, int repr) {  if (v == PYREL_NONE) {
+static void write_value_depth(Str *s, Value v, int repr, int depth) {
+  if (depth > 64) rt_fatal("value nesting too deep to print");
+  if (v == PYREL_NONE) {
     str_puts(s, "None");
   } else if (v == PYREL_TRUE) {
     str_puts(s, "True");
@@ -959,7 +966,7 @@ void rt_write_value(Str *s, Value v, int repr) {  if (v == PYREL_NONE) {
         str_putc(s, '[');
         for (size_t i = 0; i < p->len; i++) {
           if (i) str_puts(s, ", ");
-          rt_write_value(s, p->items[i], 1);
+          write_value_depth(s, p->items[i], 1, depth + 1);
         }
         str_putc(s, ']');
         break;
@@ -1013,7 +1020,7 @@ void rt_write_value(Str *s, Value v, int repr) {  if (v == PYREL_NONE) {
           for (MapEntry *e = d->entries.buckets[i]; e; e = e->next) {
             if (count++) str_puts(s, ", ");
             str_printf(s, "'%s': ", e->key);
-            rt_write_value(s, e->val, 1);
+            write_value_depth(s, e->val, 1, depth + 1);
           }
         }
         str_putc(s, '}');
@@ -1023,6 +1030,10 @@ void rt_write_value(Str *s, Value v, int repr) {  if (v == PYREL_NONE) {
   } else {
     str_puts(s, "<value>");
   }
+}
+
+void rt_write_value(Str *s, Value v, int repr) {
+  write_value_depth(s, v, repr, 0);
 }
 
 char *rt_to_cstr(Value v) {
@@ -1777,6 +1788,7 @@ static Value bi_split(int argc, Value *args) {
     sep = sp->data;
     seplen = sp->len;
   }
+  if (!seplen) rt_fatal("split() separator must not be empty");
   Value *parts = xmalloc(sizeof(Value) * 8);
   size_t n = 0;
   size_t cap = 8;
@@ -1785,8 +1797,11 @@ static Value bi_split(int argc, Value *args) {
     size_t j = i;
     while (j + seplen <= s->len && memcmp(s->data + j, sep, seplen)) j++;
     if (n == cap) {
+      size_t bytes = 0;
+      if (cap > 1073741823u || pyrel_size_ovf(cap * 2, sizeof(Value), 0, &bytes))
+        rt_fatal("split() produced too many parts");
       cap *= 2;
-      parts = xrealloc(parts, sizeof(Value) * cap);
+      parts = xrealloc(parts, bytes);
     }
     parts[n++] = rt_string_make(s->data + i, j - i);
     i = j + seplen;
@@ -1883,10 +1898,16 @@ static Value bi_format(int argc, Value *args) {
       size_t j = i + 1;
       while (j < t->len && t->data[j] >= '0' && t->data[j] <= '9') j++;
       if (j > i + 1 && j < t->len && t->data[j] == '}') {
-        int idx = 0;
-        for (size_t k = i + 1; k < j; k++) idx = idx * 10 + (t->data[k] - '0');
-        if (idx < argc - 1) {
-          char *text = rt_to_cstr(args[idx + 1]);
+        int64_t idx = 0;
+        int too_big = 0;
+        for (size_t k = i + 1; k < j; k++) {
+          if (idx > (INT64_MAX - 9) / 10) { too_big = 1; break; }
+          idx = idx * 10 + (t->data[k] - '0');
+        }
+        if (too_big || idx >= argc - 1)
+          rt_fatal("format() argument index out of range");
+        {
+          char *text = rt_to_cstr(args[(int)idx + 1]);
           str_puts(&out, text);
           free(text);
           i = j + 1;
@@ -1982,7 +2003,11 @@ static Value bi_delete(int argc, Value *args) {
     h ^= (unsigned char)*p;
     h *= 16777619u;
   }
-  int bucket = d->entries.nbuckets ? (int)(h % (unsigned)d->entries.nbuckets) : 0;
+  if (!d->entries.nbuckets || !d->entries.buckets) {
+    free(key);
+    return PYREL_NONE;
+  }
+  int bucket = (int)(h % (unsigned)d->entries.nbuckets);
   MapEntry **link = &d->entries.buckets[bucket];
   while (*link) {
     if (!strcmp((*link)->key, key)) {
@@ -2070,12 +2095,25 @@ static Value bi_read_file(int argc, Value *args) {
     free(path);
     rt_fatal("cannot read file");
   }
-  fseek(f, 0, SEEK_END);
+  if (fseek(f, 0, SEEK_END) != 0) {
+    fclose(f);
+    free(path);
+    rt_fatal("cannot seek file");
+  }
   long n = ftell(f);
-  fseek(f, 0, SEEK_SET);
+  if (n < 0 || n > 268435456L || fseek(f, 0, SEEK_SET) != 0) {
+    fclose(f);
+    free(path);
+    rt_fatal("cannot size file");
+  }
   char *buf = xmalloc((size_t)n + 1);
   size_t got = fread(buf, 1, (size_t)n, f);
   fclose(f);
+  if (got != (size_t)n) {
+    free(buf);
+    free(path);
+    rt_fatal("short read from file");
+  }
   buf[got] = 0;
   Value r = rt_string_make(buf, got);
   free(buf);

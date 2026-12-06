@@ -150,12 +150,15 @@ int main(int argc, char **argv) {
         free(out);
         return 1;
       }
-      fseek(f, 0, SEEK_END);
+      if (fseek(f, 0, SEEK_END) != 0) { fclose(f); free(out); return 1; }
       long n = ftell(f);
-      fseek(f, 0, SEEK_SET);
+      if (n < 0 || n > 268435456L || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f); free(out); return 1;
+      }
       char *text = xmalloc((size_t)n + 1);
       size_t got = fread(text, 1, (size_t)n, f);
       fclose(f);
+      if (got != (size_t)n) { free(text); free(out); return 1; }
       text[got] = 0;
       ok = pyasm_assemble_buffer(text, &obj, &obj_len, err, sizeof(err));
       free(text);

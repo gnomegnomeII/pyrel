@@ -194,6 +194,15 @@ separate — each thread gets a non-moving 2 MiB stack reservation committed in
 64 KiB steps, which is why the 2000-call recursion limit is a clean error
 instead of a crash.
 
+Automatic safety is enforced at the boundaries: allocation counts are checked
+for overflow before a buffer is sized, file reads verify their length, recursive
+printing and JSON parsing have depth limits, empty separators are rejected,
+format indexes are range-checked, and dictionary deletion on an empty table is
+a no-op. HTTPS arguments are restricted before being handed to `curl`, HTTP
+chunk sizes are bounded by the response length, and regex patterns are capped.
+Malformed input produces a named Pyrel error rather than a host crash;
+`tests/memory_safety_test.py` exercises the refusal paths.
+
 The full design is on the site under Memory model (`site/content_systems.py`).
 
 ## Speed, honestly

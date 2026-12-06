@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "safe.h"
 #include "util.h"
 
 #define IMAGE_BASE 0x140000000ULL
@@ -170,6 +171,10 @@ static int parse_obj(Link *L, const unsigned char *data, size_t len) {
   uint32_t nsyms = rd32(data + 12);
   uint16_t optsz = rd16(data + 16);
   if (20 + (size_t)optsz + (size_t)nsec * 40 > len) return fail(L, "truncated section table");
+  size_t symbytes = 0;
+  if (nsyms && (!symptr || pyrel_size_ovf(nsyms, 18, 0, &symbytes) ||
+                (size_t)symptr + symbytes > len))
+    return fail(L, "truncated symbol table");
 
   if (L->nobj == L->capobj) {
     L->capobj = L->capobj ? L->capobj * 2 : 64;

@@ -327,7 +327,9 @@ static Expr *parse_prefix(Parser *p) {
     }
     case TK_NEW:
       advance(p);
+      if (++p->depth > 1000) fail(p, cur(p), "expression nested too deeply");
       e = parse_prefix(p);
+      p->depth--;
       break;
     case TK_LPAREN:
       advance(p);
@@ -886,14 +888,20 @@ static Stmt *parse_from(Parser *p) {
   expect(p, TK_IMPORT);
   Stmt *s = stmt_new(p->arena, S_IMPORT, kw->line, kw->col);
   s->as.import.module = xstrdup(module->text);
-  char **names = arena_alloc(p->arena, sizeof(char *) * 16);
-  char **aliases = arena_alloc(p->arena, sizeof(char *) * 16);
+  int cap = 16;
+  char **names = xmalloc(sizeof(char *) * (size_t)cap);
+  char **aliases = xmalloc(sizeof(char *) * (size_t)cap);
   int n = 0;
   if (eat(p, TK_STAR)) {
     s->as.import.star = 1;
   } else {
     for (;;) {
       Token *name = expect(p, TK_IDENT);
+      if (n == cap) {
+        names = xrealloc(names, sizeof(char *) * (size_t)cap * 2);
+        aliases = xrealloc(aliases, sizeof(char *) * (size_t)cap * 2);
+        cap *= 2;
+      }
       names[n] = xstrdup(name->text);
       aliases[n] = xstrdup(name->text);
       if (eat(p, TK_AS)) aliases[n] = xstrdup(expect(p, TK_IDENT)->text);
@@ -933,9 +941,14 @@ static Stmt *parse_simple(Parser *p) {
   Token *start = cur(p);
 
   if (peek(p) == TK_IDENT && p->toks[p->pos + 1].kind == TK_COMMA) {
-    char **names = arena_alloc(p->arena, sizeof(char *) * 16);
+    int cap = 16;
+    char **names = xmalloc(sizeof(char *) * (size_t)cap);
     int n = 0;
     while (peek(p) == TK_IDENT) {
+      if (n == cap) {
+        names = xrealloc(names, sizeof(char *) * (size_t)cap * 2);
+        cap *= 2;
+      }
       names[n++] = xstrdup(advance(p)->text);
       if (!eat(p, TK_COMMA)) break;
     }

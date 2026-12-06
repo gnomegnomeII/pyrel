@@ -119,6 +119,13 @@ memory that grows in 64 KiB steps only where objects live.</p>
 analysis, no proof that a reference outlives its use. What it provides is narrower and
 still useful: no use-after-free, no double free, no collector pause, and a hard failure
 with a clear message when a value is not what it claims to be.</p>
+
+<p>Automatic checks sit at every boundary that can receive untrusted data. Element counts
+are checked for overflow before allocation, file reads verify their length, recursive value
+printing and JSON parsing stop at a depth limit, empty separators are rejected, format
+indexes are range-checked, HTTP chunk sizes are bounded by the bytes received and regex
+patterns are capped. HTTPS arguments are validated before `curl` sees them. A hostile
+program gets a named Pyrel error, not a host crash.</p>
 """,
     lede="One 8 GiB reservation, 64 KiB commits, 16 KiB per-thread windows, and nothing ever freed.",
     desc="How Pyrel manages memory: a single reservation, lazy commit, per-thread bump windows and why there is no garbage collector.",

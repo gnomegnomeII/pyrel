@@ -1,6 +1,7 @@
 #ifndef PYREL_SAFE_H
 #define PYREL_SAFE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* A tagged int has to survive the 2-bit tag shift, so the usable range is
@@ -33,6 +34,17 @@ static inline int pyrel_size_ovf(size_t n, size_t elem, size_t extra, size_t *ou
   if (__builtin_add_overflow(total, extra, &total)) return 1;
   *out = total;
   return 0;
+}
+
+/* Converts a checked element count into a byte size. Refuse negative counts
+   and any product that would wrap, instead of handing a small buffer to a
+   loop that writes the original count. */
+static inline int pyrel_bytes_fits(int64_t count, size_t elem, size_t *out) {
+  if (count < 0) return 0;
+  size_t n = (size_t)count;
+  if (elem && n > SIZE_MAX / elem) return 0;
+  *out = n * elem;
+  return 1;
 }
 
 #endif

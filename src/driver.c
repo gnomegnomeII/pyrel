@@ -115,12 +115,13 @@ static const char *PYREL_STUB_ASM =
 static char *read_file(const char *path, size_t *len) {
   FILE *f = fopen(path, "rb");
   if (!f) return NULL;
-  fseek(f, 0, SEEK_END);
+  if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
   long n = ftell(f);
-  fseek(f, 0, SEEK_SET);
+  if (n < 0 || n > 268435456L || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
   char *buf = xmalloc((size_t)n + 1);
   size_t got = fread(buf, 1, (size_t)n, f);
   fclose(f);
+  if (got != (size_t)n) { free(buf); return NULL; }
   buf[got] = 0;
   if (len) *len = got;
   return buf;

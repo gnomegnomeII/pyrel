@@ -1066,7 +1066,14 @@ static void assemble_line(Asm *a, char *line) {
     if (!strcmp(name, ".word")) { data_quads(a, rest, 2); return; }
     if (!strcmp(name, ".align") || !strcmp(name, ".p2align")) {
       int n = atoi(rest);
-      int align = !strcmp(name, ".align") ? n : (1 << n);
+      int align;
+      if (!strcmp(name, ".p2align")) {
+        if (n < 0 || n > 20) n = 0;
+        align = 1 << n;
+      } else {
+        if (n < 1 || n > 1048576) n = 1;
+        align = n;
+      }
       if (align < 1) align = 1;
       align_section(&a->sec[cur_sec(a)], align);
       return;
@@ -1165,12 +1172,21 @@ int pyasm_assemble_file(const char *src_path, const char *obj_path,
     if (err && errcap) snprintf(err, errcap, "cannot read %s", src_path);
     return 0;
   }
-  fseek(f, 0, SEEK_END);
+  if (fseek(f, 0, SEEK_END) != 0) { fclose(f); if (err && errcap) snprintf(err, errcap, "cannot seek %s", src_path); return 0; }
   long n = ftell(f);
-  fseek(f, 0, SEEK_SET);
+  if (n < 0 || n > 268435456L || fseek(f, 0, SEEK_SET) != 0) {
+    fclose(f);
+    if (err && errcap) snprintf(err, errcap, "cannot size %s", src_path);
+    return 0;
+  }
   char *buf = (char *)xmalloc((size_t)n + 1);
   size_t got = fread(buf, 1, (size_t)n, f);
   fclose(f);
+  if (got != (size_t)n) {
+    free(buf);
+    if (err && errcap) snprintf(err, errcap, "short read from %s", src_path);
+    return 0;
+  }
   buf[got] = 0;
   int ok = pyasm_assemble_text(buf, obj_path, err, errcap);
   free(buf);

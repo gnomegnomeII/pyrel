@@ -65,8 +65,14 @@ void str_init(Str *s) {
 }
 
 static void str_grow(Str *s, size_t need) {
-  if (s->len + need + 1 <= s->cap) return;
-  while (s->len + need + 1 > s->cap) s->cap *= 2;
+  size_t required = 0;
+  if (__builtin_add_overflow(s->len, need, &required) ||
+      __builtin_add_overflow(required, (size_t)1, &required)) oom();
+  if (required <= s->cap) return;
+  while (required > s->cap) {
+    if (s->cap > SIZE_MAX / 2) oom();
+    s->cap *= 2;
+  }
   s->data = xrealloc(s->data, s->cap);
 }
 
