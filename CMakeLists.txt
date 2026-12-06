@@ -96,6 +96,8 @@ install(FILES embed/pyrel.h DESTINATION include)
 install(DIRECTORY stdlib DESTINATION share/pyrel)
 install(FILES tools/pyrelm.py DESTINATION bin)
 install(PROGRAMS tools/pyrelm tools/pyrelm.cmd DESTINATION bin)
+install(FILES tools/agc.py DESTINATION bin)
+install(PROGRAMS tools/pyrel-gpu tools/pyrel-gpu.cmd DESTINATION bin)
 
 enable_testing()
 add_test(NAME language COMMAND ${CMAKE_COMMAND} -E echo "run pyrel test")

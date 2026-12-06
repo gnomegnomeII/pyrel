@@ -50,6 +50,11 @@ PyPI ships Python source, so this downloads code for porting; it does not make
 Pyrel import Python wheels. See `docs/pyrelm.md` for the commands and safety
 limits.
 
+`pyrel-gpu` emits GPU kernels as generated C-family source: CUDA C++ for
+NVIDIA and Metal Shading Language for Apple GPUs. A kernel uses `thread_id()`
+for the per-thread index and compiles through `nvcc` or Xcode on the target
+machine. See `docs/gpu.md`.
+
 There is also `pyrel repl`, `pyrel check` (static warnings) and `pyrel fmt`
 (consistent indentation). `pyrel check` catches unreachable code,
 self-assignment, constant conditions and division by a literal zero. Parse

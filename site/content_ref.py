@@ -520,6 +520,19 @@ pyrelm uninstall &lt;name&gt; [--target dir]</code></pre>
 <code>~/.cache/pyrelm</code>. Both are overridable with <code>PYRELM_TARGET</code> and
 <code>PYRELM_CACHE</code>. Archives are path-checked on extraction and capped at 64 MiB.</p>
 
+<h2>pyrel-gpu</h2>
+
+<p>Emits GPU kernels as generated C: CUDA C++ for NVIDIA and Metal Shading Language for Apple
+GPUs. A kernel declares buffers and a size, then uses <code>thread_id()</code> for the per-thread
+index. Host compilation is left to <code>nvcc</code> or Xcode.</p>
+
+<pre><code>pyrel-gpu kernels &lt;file.pyl&gt;
+pyrel-gpu emit &lt;file.pyl&gt; --target cuda -o &lt;file.cu&gt;
+pyrel-gpu emit &lt;file.pyl&gt; --target metal -o &lt;file.metal&gt;</code></pre>
+
+<p>The CUDA output includes an <code>extern "C"</code> launcher. The Metal output is a shader
+with a thread-position argument. Full notes: <code>docs/gpu.md</code>.</p>
+
 <h2>run</h2>
 <p>Compiles and executes. The default backend is native: the compiler writes
 <code>pyrel_run_&lt;pid&gt;.exe</code> beside the source, runs it, and deletes it, so the exit status you
